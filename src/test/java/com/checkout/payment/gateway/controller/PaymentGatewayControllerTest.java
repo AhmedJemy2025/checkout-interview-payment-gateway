@@ -5,6 +5,7 @@ import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -186,6 +187,72 @@ class PaymentGatewayControllerTest {
       postPayment("")
           .andExpect(status().isBadRequest())
           .andExpect(jsonPath("$.status").value("Rejected"));
+    }
+  }
+
+  @Nested
+  class Idempotency {
+
+    private ResultActions postPayment(String body, String key) throws Exception {
+      return mvc.perform(post("/payments").contentType(MediaType.APPLICATION_JSON)
+          .header("Idempotency-Key", key).content(body));
+    }
+
+    @Test
+    void replaysSameResponseForRepeatedKey() throws Exception {
+      when(bankClient.authorize(any())).thenReturn(new BankPaymentResult(true, "auth-code"));
+      String key = UUID.randomUUID().toString();
+
+      String first = postPayment(VALID_REQUEST, key)
+          .andExpect(status().isOk())
+          .andExpect(header().doesNotExist("Idempotent-Replayed"))
+          .andReturn().getResponse().getContentAsString();
+
+      postPayment(VALID_REQUEST, key)
+          .andExpect(status().isOk())
+          .andExpect(header().string("Idempotent-Replayed", "true"))
+          .andExpect(content().json(first, true));
+
+      verify(bankClient, times(1)).authorize(any());
+    }
+
+    @Test
+    void replaysFailedPaymentAsBadGatewayWithSameId() throws Exception {
+      when(bankClient.authorize(any()))
+          .thenThrow(new BankUnavailableException("Acquiring bank returned 503", null));
+      String key = UUID.randomUUID().toString();
+
+      String first = postPayment(VALID_REQUEST, key)
+          .andExpect(status().isBadGateway())
+          .andReturn().getResponse().getContentAsString();
+
+      postPayment(VALID_REQUEST, key)
+          .andExpect(status().isBadGateway())
+          .andExpect(header().string("Idempotent-Replayed", "true"))
+          .andExpect(jsonPath("$.id").value((String) JsonPath.read(first, "$.id")));
+
+      verify(bankClient, times(1)).authorize(any());
+    }
+
+    @Test
+    void returnsUnprocessableEntityForKeyReusedWithDifferentRequest() throws Exception {
+      when(bankClient.authorize(any())).thenReturn(new BankPaymentResult(true, "auth-code"));
+      String key = UUID.randomUUID().toString();
+      postPayment(VALID_REQUEST, key).andExpect(status().isOk());
+
+      postPayment(VALID_REQUEST.replace("\"amount\": 100", "\"amount\": 999"), key)
+          .andExpect(status().isUnprocessableEntity())
+          .andExpect(jsonPath("$.message")
+              .value("Idempotency-Key was used with a different request"));
+    }
+
+    @Test
+    void rejectsInvalidKey() throws Exception {
+      postPayment(VALID_REQUEST, "not valid!")
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.status").value("Rejected"));
+
+      verify(bankClient, never()).authorize(any());
     }
   }
 

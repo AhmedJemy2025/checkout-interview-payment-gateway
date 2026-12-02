@@ -1,5 +1,6 @@
 package com.checkout.payment.gateway.exception;
 
+import com.checkout.payment.gateway.controller.PaymentGatewayController;
 import com.checkout.payment.gateway.enums.PaymentStatus;
 import com.checkout.payment.gateway.model.ErrorResponse;
 import com.checkout.payment.gateway.model.FailedPaymentResponse;
@@ -41,8 +42,26 @@ public class CommonExceptionHandler {
 
   @ExceptionHandler(PaymentFailedException.class)
   public ResponseEntity<FailedPaymentResponse> handleFailed(PaymentFailedException ex) {
-    return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(new FailedPaymentResponse(
+    ResponseEntity.BodyBuilder response = ResponseEntity.status(HttpStatus.BAD_GATEWAY);
+    if (ex.isReplayed()) {
+      response.header(PaymentGatewayController.REPLAYED_HEADER, "true");
+    }
+    return response.body(new FailedPaymentResponse(
         ex.getPayment().id(), PaymentStatus.FAILED, "Acquiring bank unavailable"));
+  }
+
+  @ExceptionHandler(IdempotencyKeyMismatchException.class)
+  public ResponseEntity<ErrorResponse> handleKeyMismatch(IdempotencyKeyMismatchException ex) {
+    LOG.warn(ex.getMessage());
+    return ResponseEntity.unprocessableEntity()
+        .body(new ErrorResponse("Idempotency-Key was used with a different request"));
+  }
+
+  @ExceptionHandler(IdempotencyKeyInProgressException.class)
+  public ResponseEntity<ErrorResponse> handleKeyInProgress(IdempotencyKeyInProgressException ex) {
+    LOG.warn(ex.getMessage());
+    return ResponseEntity.status(HttpStatus.CONFLICT)
+        .body(new ErrorResponse("A request with this Idempotency-Key is in progress"));
   }
 
   @ExceptionHandler({PaymentNotFoundException.class, MethodArgumentTypeMismatchException.class})
