@@ -40,8 +40,18 @@ docker compose up -d     # bank simulator on :8080
 ### Test
 
 ```bash
-./gradlew test                      # all tests; no simulator needed
+./gradlew test       # unit, integration and API tests; no Docker needed
+./gradlew e2eTest    # end-to-end against the real bank simulator container (needs Docker)
 open build/reports/tests/test/index.html
+```
+
+`e2eTest` uses Testcontainers to start the same Mountebank image and imposter configuration as
+`docker-compose.yml`; the tests are skipped if Docker is unavailable. With **Colima**, point
+Testcontainers at its socket:
+
+```bash
+echo "docker.host=unix://$HOME/.colima/default/docker.sock" >> ~/.testcontainers.properties
+export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
 ```
 
 ### Bank simulator test cards
@@ -324,7 +334,14 @@ need a monitoring backend (see future work).
 
 ## Testing
 
-Written test-first. 171 tests, none requiring Docker:
+Written test-first. 176 tests:
+
+| Level | Tests | Share | Command |
+|---|---|---|---|
+| End-to-end (real bank simulator container) | 5 | 3% | `./gradlew e2eTest` |
+| API (full application, bank client mocked) | 31 | 18% | `./gradlew test` |
+| Integration (single component with real framework pieces) | 20 | 11% | `./gradlew test` |
+| Unit | 120 | 68% | `./gradlew test` |
 
 | Test | Scope |
 |---|---|
@@ -338,6 +355,7 @@ Written test-first. 171 tests, none requiring Docker:
 | `CorrelationIdFilterTest` | Header reuse/generation, injection attempts, MDC cleanup |
 | `PaymentGatewayControllerTest` | Full application with only the bank client mocked: status codes, response bodies, strict JSON, idempotency headers |
 | `ActuatorEndpointsTest` | Health and metrics exposed; `env`, `heapdump`, etc. not exposed |
+| `BankSimulatorE2ETest` | Gateway over real HTTP against the Mountebank simulator: authorized, declined, failed (503), rejected, idempotent replay |
 
 ## Future work
 
