@@ -1,0 +1,170 @@
+package com.checkout.payment.gateway.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import com.checkout.payment.gateway.client.AcquiringBankClient;
+import com.checkout.payment.gateway.client.BankPaymentResult;
+import com.checkout.payment.gateway.enums.PaymentStatus;
+import com.checkout.payment.gateway.exception.BankUnavailableException;
+import com.checkout.payment.gateway.exception.PaymentFailedException;
+import com.checkout.payment.gateway.exception.PaymentNotFoundException;
+import com.checkout.payment.gateway.exception.PaymentRejectedException;
+import com.checkout.payment.gateway.model.Payment;
+import com.checkout.payment.gateway.model.PostPaymentRequest;
+import com.checkout.payment.gateway.repository.PaymentsRepository;
+import com.checkout.payment.gateway.validation.PaymentRequestValidator;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
+
+class PaymentGatewayServiceTest {
+
+  private static final PostPaymentRequest REQUEST =
+      new PostPaymentRequest("2222405343248877", 4, 2028, "GBP", 100, "987");
+
+  private final PaymentsRepository repository = new PaymentsRepository();
+  private final AcquiringBankClient bankClient = mock(AcquiringBankClient.class);
+  private final PaymentRequestValidator validator = mock(PaymentRequestValidator.class);
+  private final PaymentGatewayService service =
+      new PaymentGatewayService(repository, bankClient, validator);
+
+  private final Logger serviceLogger = (Logger) LoggerFactory.getLogger(PaymentGatewayService.class);
+  private final ListAppender<ILoggingEvent> logs = new ListAppender<>();
+
+  @BeforeEach
+  void setUp() {
+    when(validator.validate(any())).thenReturn(List.of());
+    logs.start();
+    serviceLogger.addAppender(logs);
+  }
+
+  @AfterEach
+  void tearDown() {
+    serviceLogger.detachAppender(logs);
+  }
+
+  @Test
+  void storesAndReturnsAuthorizedPayment() {
+    when(bankClient.authorize(REQUEST)).thenReturn(new BankPaymentResult(true, "auth-code"));
+
+    Payment payment = service.processPayment(REQUEST);
+
+    assertThat(payment.id()).isNotNull();
+    assertThat(payment.status()).isEqualTo(PaymentStatus.AUTHORIZED);
+    assertThat(payment.cardNumberLastFour()).isEqualTo("8877");
+    assertThat(payment.expiryMonth()).isEqualTo(4);
+    assertThat(payment.expiryYear()).isEqualTo(2028);
+    assertThat(payment.currency()).isEqualTo("GBP");
+    assertThat(payment.amount()).isEqualTo(100);
+    assertThat(payment.authorizationCode()).isEqualTo("auth-code");
+    assertThat(repository.get(payment.id())).contains(payment);
+  }
+
+  @Test
+  void storesAndReturnsDeclinedPayment() {
+    when(bankClient.authorize(REQUEST)).thenReturn(new BankPaymentResult(false, null));
+
+    Payment payment = service.processPayment(REQUEST);
+
+    assertThat(payment.status()).isEqualTo(PaymentStatus.DECLINED);
+    assertThat(repository.get(payment.id())).contains(payment);
+  }
+
+  @Test
+  void generatesUniqueIdPerPayment() {
+    when(bankClient.authorize(REQUEST)).thenReturn(new BankPaymentResult(true, "auth-code"));
+
+    assertThat(service.processPayment(REQUEST).id())
+        .isNotEqualTo(service.processPayment(REQUEST).id());
+  }
+
+  @Test
+  void rejectsInvalidRequestWithoutCallingBank() {
+    when(validator.validate(REQUEST)).thenReturn(List.of("cvv is required", "card has expired"));
+
+    PaymentRejectedException exception =
+        catchThrowableOfType(() -> service.processPayment(REQUEST), PaymentRejectedException.class);
+
+    assertThat(exception.getErrors()).containsExactly("cvv is required", "card has expired");
+    verify(bankClient, never()).authorize(any());
+  }
+
+  @Test
+  void storesFailedPaymentWhenBankUnavailable() {
+    when(bankClient.authorize(REQUEST))
+        .thenThrow(new BankUnavailableException("Acquiring bank returned 503", null));
+
+    PaymentFailedException exception =
+        catchThrowableOfType(() -> service.processPayment(REQUEST), PaymentFailedException.class);
+
+    Payment failed = exception.getPayment();
+    assertThat(failed.status()).isEqualTo(PaymentStatus.FAILED);
+    assertThat(failed.cardNumberLastFour()).isEqualTo("8877");
+    assertThat(failed.authorizationCode()).isNull();
+    assertThat(repository.get(failed.id())).contains(failed);
+    assertThat(exception).hasCauseInstanceOf(BankUnavailableException.class);
+  }
+
+  @Test
+  void returnsStoredPaymentById() {
+    when(bankClient.authorize(REQUEST)).thenReturn(new BankPaymentResult(true, "auth-code"));
+    Payment payment = service.processPayment(REQUEST);
+
+    assertThat(service.getPaymentById(payment.id())).isEqualTo(payment);
+  }
+
+  @Test
+  void throwsNotFoundForUnknownId() {
+    UUID id = UUID.randomUUID();
+
+    assertThatThrownBy(() -> service.getPaymentById(id))
+        .isInstanceOf(PaymentNotFoundException.class)
+        .hasMessageContaining(id.toString());
+  }
+
+  @Test
+  void logsProcessedPaymentWithoutCardData() {
+    when(bankClient.authorize(REQUEST)).thenReturn(new BankPaymentResult(true, "auth-code"));
+
+    Payment payment = service.processPayment(REQUEST);
+
+    assertThat(loggedText()).contains(payment.id().toString()).contains("Authorized");
+    assertNoCardDataLogged();
+  }
+
+  @Test
+  void logsRejectedAndFailedPaymentsWithoutCardData() {
+    when(validator.validate(REQUEST)).thenReturn(List.of("cvv must be 3 or 4 digits"));
+    catchThrowableOfType(() -> service.processPayment(REQUEST), PaymentRejectedException.class);
+
+    when(validator.validate(REQUEST)).thenReturn(List.of());
+    when(bankClient.authorize(REQUEST))
+        .thenThrow(new BankUnavailableException("Acquiring bank returned 503", null));
+    catchThrowableOfType(() -> service.processPayment(REQUEST), PaymentFailedException.class);
+
+    assertThat(loggedText()).contains("rejected").contains("503");
+    assertNoCardDataLogged();
+  }
+
+  private String loggedText() {
+    return logs.list.stream().map(ILoggingEvent::getFormattedMessage)
+        .reduce("", (a, b) -> a + "\n" + b);
+  }
+
+  private void assertNoCardDataLogged() {
+    assertThat(loggedText()).doesNotContain(REQUEST.cardNumber()).doesNotContain(REQUEST.cvv());
+  }
+}
