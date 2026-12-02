@@ -69,7 +69,7 @@ public class PaymentGatewayService {
     return switch (reservation.outcome()) {
       case MISMATCH -> throw new IdempotencyKeyMismatchException(idempotencyKey);
       case IN_PROGRESS -> throw new IdempotencyKeyInProgressException(idempotencyKey);
-      case REPLAY -> replay(reservation.paymentId(), idempotencyKey);
+      case REPLAY -> replay(reservation.resourceId(), idempotencyKey);
       case NEW -> processReserved(request, idempotencyKey);
     };
   }

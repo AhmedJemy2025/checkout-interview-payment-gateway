@@ -10,10 +10,14 @@ public class IdempotencyStore {
 
   public enum Outcome { NEW, IN_PROGRESS, REPLAY, MISMATCH }
 
-  public record Reservation(Outcome outcome, UUID paymentId) {
+  public record Reservation(Outcome outcome, UUID resourceId) {
   }
 
-  private record Entry(String fingerprint, UUID paymentId) {
+  private record Entry(String fingerprint, UUID resourceId) {
+
+    boolean isCompleted() {
+      return resourceId != null;
+    }
   }
 
   private final Map<String, Entry> entries = new ConcurrentHashMap<>();
@@ -26,14 +30,14 @@ public class IdempotencyStore {
     if (!existing.fingerprint().equals(fingerprint)) {
       return new Reservation(Outcome.MISMATCH, null);
     }
-    if (existing.paymentId() == null) {
+    if (!existing.isCompleted()) {
       return new Reservation(Outcome.IN_PROGRESS, null);
     }
-    return new Reservation(Outcome.REPLAY, existing.paymentId());
+    return new Reservation(Outcome.REPLAY, existing.resourceId());
   }
 
-  public void complete(String key, UUID paymentId) {
-    entries.computeIfPresent(key, (k, entry) -> new Entry(entry.fingerprint(), paymentId));
+  public void complete(String key, UUID resourceId) {
+    entries.computeIfPresent(key, (k, entry) -> new Entry(entry.fingerprint(), resourceId));
   }
 
   public void release(String key) {

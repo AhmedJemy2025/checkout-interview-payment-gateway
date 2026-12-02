@@ -31,14 +31,14 @@ class IdempotencyStoreTest {
 
   @Test
   void replaysCompletedKeyWithSameFingerprint() {
-    UUID paymentId = UUID.randomUUID();
+    UUID resourceId = UUID.randomUUID();
     store.reserve("key-1", "fp");
-    store.complete("key-1", paymentId);
+    store.complete("key-1", resourceId);
 
     IdempotencyStore.Reservation reservation = store.reserve("key-1", "fp");
 
     assertThat(reservation.outcome()).isEqualTo(Outcome.REPLAY);
-    assertThat(reservation.paymentId()).isEqualTo(paymentId);
+    assertThat(reservation.resourceId()).isEqualTo(resourceId);
   }
 
   @Test
