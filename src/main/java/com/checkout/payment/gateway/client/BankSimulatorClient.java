@@ -8,6 +8,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 
 @Component
@@ -34,6 +35,8 @@ public class BankSimulatorClient implements AcquiringBankClient {
     } catch (HttpClientErrorException e) {
       throw new IllegalStateException(
           "Acquiring bank rejected the request with " + e.getStatusCode(), e);
+    } catch (RestClientException e) {
+      throw new IllegalStateException("Acquiring bank returned an unreadable response", e);
     }
 
     if (response == null) {

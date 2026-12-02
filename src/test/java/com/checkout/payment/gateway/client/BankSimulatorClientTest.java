@@ -157,6 +157,17 @@ class BankSimulatorClientTest {
   }
 
   @Test
+  void treatsUnreadableResponseBodyAsGatewayBug() {
+    bank.expect(requestTo(BANK_URL))
+        .andRespond(withSuccess("<html>oops</html>", MediaType.APPLICATION_JSON));
+
+    assertThatThrownBy(() -> client.authorize(request(4)))
+        .isInstanceOf(IllegalStateException.class)
+        .isNotInstanceOf(BankUnavailableException.class)
+        .hasMessage("Acquiring bank returned an unreadable response");
+  }
+
+  @Test
   void neverIncludesCardDataInExceptionMessages() {
     bank.expect(requestTo(BANK_URL)).andRespond(withServiceUnavailable());
 
