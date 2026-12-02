@@ -24,10 +24,13 @@ public class BankSimulatorClient implements AcquiringBankClient {
 
   @Override
   public BankPaymentResult authorize(PostPaymentRequest request) {
-    BankPaymentResponse response;
     try {
-      response = restTemplate.postForObject(
+      BankPaymentResponse response = restTemplate.postForObject(
           paymentsUri, BankPaymentRequest.from(request), BankPaymentResponse.class);
+      if (response == null) {
+        throw new IllegalStateException("Acquiring bank returned an empty response");
+      }
+      return new BankPaymentResult(response.authorized(), response.authorizationCode());
     } catch (HttpServerErrorException e) {
       throw new BankUnavailableException("Acquiring bank returned " + e.getStatusCode(), e);
     } catch (ResourceAccessException e) {
@@ -38,10 +41,5 @@ public class BankSimulatorClient implements AcquiringBankClient {
     } catch (RestClientException e) {
       throw new IllegalStateException("Acquiring bank returned an unreadable response", e);
     }
-
-    if (response == null) {
-      throw new IllegalStateException("Acquiring bank returned an empty response");
-    }
-    return new BankPaymentResult(response.authorized(), response.authorizationCode());
   }
 }

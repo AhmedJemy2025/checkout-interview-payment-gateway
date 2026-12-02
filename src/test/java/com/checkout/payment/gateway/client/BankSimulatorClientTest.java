@@ -153,7 +153,8 @@ class BankSimulatorClientTest {
     bank.expect(requestTo(BANK_URL)).andRespond(withSuccess());
 
     assertThatThrownBy(() -> client.authorize(request(4)))
-        .isInstanceOf(IllegalStateException.class);
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("Acquiring bank returned an empty response");
   }
 
   @Test
