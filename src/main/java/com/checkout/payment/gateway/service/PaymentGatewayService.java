@@ -66,22 +66,24 @@ public class PaymentGatewayService {
 
     Reservation reservation =
         idempotencyStore.reserve(idempotencyKey, requestFingerprint.of(request));
-    switch (reservation.outcome()) {
+    return switch (reservation.outcome()) {
       case MISMATCH -> throw new IdempotencyKeyMismatchException(idempotencyKey);
       case IN_PROGRESS -> throw new IdempotencyKeyInProgressException(idempotencyKey);
-      case REPLAY -> {
-        Payment previous = getPaymentById(reservation.paymentId());
-        LOG.info("Payment {} replayed for Idempotency-Key {}", previous.id(), idempotencyKey);
-        if (previous.status() == PaymentStatus.FAILED) {
-          throw PaymentFailedException.replayOf(previous);
-        }
-        return new ProcessedPayment(previous, true);
-      }
-      case NEW -> {
-        // fall through to processing below
-      }
-    }
+      case REPLAY -> replay(reservation.paymentId(), idempotencyKey);
+      case NEW -> processReserved(request, idempotencyKey);
+    };
+  }
 
+  private ProcessedPayment replay(UUID paymentId, String idempotencyKey) {
+    Payment previous = getPaymentById(paymentId);
+    LOG.info("Payment {} replayed for Idempotency-Key {}", previous.id(), idempotencyKey);
+    if (previous.status() == PaymentStatus.FAILED) {
+      throw PaymentFailedException.replayOf(previous);
+    }
+    return new ProcessedPayment(previous, true);
+  }
+
+  private ProcessedPayment processReserved(PostPaymentRequest request, String idempotencyKey) {
     try {
       Payment payment = processPayment(request);
       idempotencyStore.complete(idempotencyKey, payment.id());
