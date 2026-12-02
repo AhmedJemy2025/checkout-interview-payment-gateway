@@ -1,53 +1,226 @@
 package com.checkout.payment.gateway.controller;
 
-
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.not;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.checkout.payment.gateway.client.AcquiringBankClient;
+import com.checkout.payment.gateway.client.BankPaymentResult;
 import com.checkout.payment.gateway.enums.PaymentStatus;
+import com.checkout.payment.gateway.exception.BankUnavailableException;
 import com.checkout.payment.gateway.model.Payment;
 import com.checkout.payment.gateway.repository.PaymentsRepository;
+import com.jayway.jsonpath.JsonPath;
 import java.util.UUID;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
-
-import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
+import org.springframework.test.web.servlet.ResultActions;
 
 @SpringBootTest
 @AutoConfigureMockMvc
 class PaymentGatewayControllerTest {
 
+  private static final String VALID_REQUEST = """
+      {
+        "card_number": "2222405343248877",
+        "expiry_month": 4,
+        "expiry_year": 2030,
+        "currency": "GBP",
+        "amount": 100,
+        "cvv": "123"
+      }
+      """;
+
   @Autowired
   private MockMvc mvc;
   @Autowired
-  PaymentsRepository paymentsRepository;
+  private PaymentsRepository paymentsRepository;
+  @MockBean
+  private AcquiringBankClient bankClient;
 
-  @Test
-  void whenPaymentWithIdExistThenCorrectPaymentIsReturned() throws Exception {
-    Payment payment = new Payment(UUID.randomUUID(), PaymentStatus.AUTHORIZED, "0321", 12, 2024,
-        "USD", 10, "auth-code");
-
-    paymentsRepository.add(payment);
-
-    mvc.perform(MockMvcRequestBuilders.get("/payment/" + payment.id()))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.id").value(payment.id().toString()))
-        .andExpect(jsonPath("$.status").value("Authorized"))
-        .andExpect(jsonPath("$.card_number_last_four").value("0321"))
-        .andExpect(jsonPath("$.expiry_month").value(12))
-        .andExpect(jsonPath("$.expiry_year").value(2024))
-        .andExpect(jsonPath("$.currency").value("USD"))
-        .andExpect(jsonPath("$.amount").value(10))
-        .andExpect(jsonPath("$.authorization_code").doesNotExist());
+  private ResultActions postPayment(String body) throws Exception {
+    return mvc.perform(post("/payments").contentType(MediaType.APPLICATION_JSON).content(body));
   }
 
-  @Test
-  void whenPaymentWithIdDoesNotExistThen404IsReturned() throws Exception {
-    mvc.perform(MockMvcRequestBuilders.get("/payment/" + UUID.randomUUID()))
-        .andExpect(status().isNotFound())
-        .andExpect(jsonPath("$.message").value("Page not found"));
+  @Nested
+  class ProcessPayment {
+
+    @Test
+    void returnsAuthorizedPayment() throws Exception {
+      when(bankClient.authorize(any())).thenReturn(new BankPaymentResult(true, "auth-code"));
+
+      postPayment(VALID_REQUEST)
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.id").isNotEmpty())
+          .andExpect(jsonPath("$.status").value("Authorized"))
+          .andExpect(jsonPath("$.card_number_last_four").value("8877"))
+          .andExpect(jsonPath("$.expiry_month").value(4))
+          .andExpect(jsonPath("$.expiry_year").value(2030))
+          .andExpect(jsonPath("$.currency").value("GBP"))
+          .andExpect(jsonPath("$.amount").value(100))
+          .andExpect(jsonPath("$.authorization_code").doesNotExist())
+          .andExpect(content().string(not(containsString("2222405343248877"))));
+    }
+
+    @Test
+    void returnsDeclinedPayment() throws Exception {
+      when(bankClient.authorize(any())).thenReturn(new BankPaymentResult(false, null));
+
+      postPayment(VALID_REQUEST)
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.status").value("Declined"));
+    }
+
+    @Test
+    void processedPaymentCanBeRetrieved() throws Exception {
+      when(bankClient.authorize(any())).thenReturn(new BankPaymentResult(true, "auth-code"));
+
+      String body = postPayment(VALID_REQUEST).andReturn().getResponse().getContentAsString();
+      String id = JsonPath.read(body, "$.id");
+
+      mvc.perform(get("/payments/" + id))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.id").value(id))
+          .andExpect(jsonPath("$.status").value("Authorized"));
+    }
+
+    @Test
+    void rejectsInvalidRequestWithAllErrorsAndDoesNotCallBank() throws Exception {
+      postPayment("""
+          {
+            "card_number": "2222",
+            "expiry_month": 13,
+            "expiry_year": 2030,
+            "currency": "JPY",
+            "amount": 100,
+            "cvv": "123"
+          }
+          """)
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.status").value("Rejected"))
+          .andExpect(jsonPath("$.errors.length()").value(3))
+          .andExpect(jsonPath("$.errors").value(hasItem("currency JPY is not supported")))
+          .andExpect(jsonPath("$.id").doesNotExist());
+
+      verify(bankClient, never()).authorize(any());
+    }
+
+    @Test
+    void returnsBadGatewayWithFailedPaymentWhenBankUnavailable() throws Exception {
+      when(bankClient.authorize(any()))
+          .thenThrow(new BankUnavailableException("Acquiring bank returned 503", null));
+
+      String body = postPayment(VALID_REQUEST)
+          .andExpect(status().isBadGateway())
+          .andExpect(jsonPath("$.id").isNotEmpty())
+          .andExpect(jsonPath("$.status").value("Failed"))
+          .andExpect(jsonPath("$.message").value("Acquiring bank unavailable"))
+          .andReturn().getResponse().getContentAsString();
+      String id = JsonPath.read(body, "$.id");
+
+      mvc.perform(get("/payments/" + id))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.status").value("Failed"));
+    }
+  }
+
+  @Nested
+  class MalformedRequests {
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "\"expiry_month\": \"4\"",
+        "\"amount\": \"100\"",
+        "\"amount\": 10.99",
+        "\"amount\": 10.0",
+        "\"amount\": 3000000000",
+        "\"card_number\": 2222405343248877",
+        "\"cvv\": 123"
+    })
+    void rejectsWrongJsonTypesWithoutCallingBank(String field) throws Exception {
+      String fieldName = field.substring(1, field.indexOf('"', 1));
+
+      postPayment(VALID_REQUEST.replaceFirst("\"" + fieldName + "\": [^,\\n]+", field))
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.status").value("Rejected"))
+          .andExpect(jsonPath("$.errors[0]").value(fieldName + " has an invalid value"));
+
+      verify(bankClient, never()).authorize(any());
+    }
+
+    @Test
+    void doesNotEchoRejectedCardNumber() throws Exception {
+      postPayment(VALID_REQUEST.replace("\"2222405343248877\"", "2222405343248877"))
+          .andExpect(status().isBadRequest())
+          .andExpect(content().string(not(containsString("2222405343248877"))));
+    }
+
+    @Test
+    void rejectsUnparseableJson() throws Exception {
+      postPayment("{ not json")
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.status").value("Rejected"))
+          .andExpect(jsonPath("$.errors[0]").value("request body is not valid JSON"));
+    }
+
+    @Test
+    void rejectsMissingBody() throws Exception {
+      postPayment("")
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.status").value("Rejected"));
+    }
+  }
+
+  @Nested
+  class GetPayment {
+
+    @Test
+    void returnsStoredPayment() throws Exception {
+      Payment payment = new Payment(UUID.randomUUID(), PaymentStatus.DECLINED, "0321", 12, 2030,
+          "USD", 10, null);
+      paymentsRepository.add(payment);
+
+      mvc.perform(get("/payments/" + payment.id()))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.id").value(payment.id().toString()))
+          .andExpect(jsonPath("$.status").value("Declined"))
+          .andExpect(jsonPath("$.card_number_last_four").value("0321"))
+          .andExpect(jsonPath("$.expiry_month").value(12))
+          .andExpect(jsonPath("$.expiry_year").value(2030))
+          .andExpect(jsonPath("$.currency").value("USD"))
+          .andExpect(jsonPath("$.amount").value(10))
+          .andExpect(jsonPath("$.authorization_code").doesNotExist());
+    }
+
+    @Test
+    void returnsNotFoundForUnknownId() throws Exception {
+      mvc.perform(get("/payments/" + UUID.randomUUID()))
+          .andExpect(status().isNotFound())
+          .andExpect(jsonPath("$.message").value("Payment not found"));
+    }
+
+    @Test
+    void returnsNotFoundForMalformedId() throws Exception {
+      mvc.perform(get("/payments/not-a-uuid"))
+          .andExpect(status().isNotFound())
+          .andExpect(jsonPath("$.message").value("Payment not found"));
+    }
   }
 }

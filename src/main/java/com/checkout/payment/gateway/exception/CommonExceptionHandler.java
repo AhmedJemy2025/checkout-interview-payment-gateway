@@ -1,22 +1,53 @@
 package com.checkout.payment.gateway.exception;
 
+import com.checkout.payment.gateway.enums.PaymentStatus;
 import com.checkout.payment.gateway.model.ErrorResponse;
+import com.checkout.payment.gateway.model.FailedPaymentResponse;
+import com.checkout.payment.gateway.model.RejectedPaymentResponse;
+import com.fasterxml.jackson.databind.JsonMappingException;
+import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 @ControllerAdvice
 public class CommonExceptionHandler {
 
   private static final Logger LOG = LoggerFactory.getLogger(CommonExceptionHandler.class);
 
-  @ExceptionHandler(PaymentNotFoundException.class)
-  public ResponseEntity<ErrorResponse> handleException(PaymentNotFoundException ex) {
-    LOG.error("Exception happened", ex);
-    return new ResponseEntity<>(new ErrorResponse("Page not found"),
-        HttpStatus.NOT_FOUND);
+  @ExceptionHandler(PaymentRejectedException.class)
+  public ResponseEntity<RejectedPaymentResponse> handleRejected(PaymentRejectedException ex) {
+    return ResponseEntity.badRequest().body(new RejectedPaymentResponse(ex.getErrors()));
+  }
+
+  // Jackson messages can include the offending value (e.g. a card number), so only the field
+  // name is ever reported or logged.
+  @ExceptionHandler(HttpMessageNotReadableException.class)
+  public ResponseEntity<RejectedPaymentResponse> handleUnreadable(
+      HttpMessageNotReadableException ex) {
+    String error = ex.getCause() instanceof JsonMappingException mappingException
+        && !mappingException.getPath().isEmpty()
+        ? mappingException.getPath().get(mappingException.getPath().size() - 1).getFieldName()
+            + " has an invalid value"
+        : "request body is not valid JSON";
+    LOG.warn("Payment rejected: {}", error);
+    return ResponseEntity.badRequest().body(new RejectedPaymentResponse(List.of(error)));
+  }
+
+  @ExceptionHandler(PaymentFailedException.class)
+  public ResponseEntity<FailedPaymentResponse> handleFailed(PaymentFailedException ex) {
+    return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(new FailedPaymentResponse(
+        ex.getPayment().id(), PaymentStatus.FAILED, "Acquiring bank unavailable"));
+  }
+
+  @ExceptionHandler({PaymentNotFoundException.class, MethodArgumentTypeMismatchException.class})
+  public ResponseEntity<ErrorResponse> handleNotFound(Exception ex) {
+    LOG.info("Payment not found: {}", ex.getMessage());
+    return ResponseEntity.status(HttpStatus.NOT_FOUND).body(new ErrorResponse("Payment not found"));
   }
 }
