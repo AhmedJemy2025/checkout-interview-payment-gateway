@@ -12,6 +12,7 @@ import com.checkout.payment.gateway.exception.PaymentRejectedException;
 import com.checkout.payment.gateway.idempotency.IdempotencyStore;
 import com.checkout.payment.gateway.idempotency.IdempotencyStore.Reservation;
 import com.checkout.payment.gateway.idempotency.RequestFingerprint;
+import com.checkout.payment.gateway.metrics.PaymentMetrics;
 import com.checkout.payment.gateway.model.Payment;
 import com.checkout.payment.gateway.model.PostPaymentRequest;
 import com.checkout.payment.gateway.repository.PaymentsRepository;
@@ -35,15 +36,18 @@ public class PaymentGatewayService {
   private final PaymentRequestValidator validator;
   private final IdempotencyStore idempotencyStore;
   private final RequestFingerprint requestFingerprint;
+  private final PaymentMetrics metrics;
 
   public PaymentGatewayService(PaymentsRepository paymentsRepository,
       AcquiringBankClient bankClient, PaymentRequestValidator validator,
-      IdempotencyStore idempotencyStore, RequestFingerprint requestFingerprint) {
+      IdempotencyStore idempotencyStore, RequestFingerprint requestFingerprint,
+      PaymentMetrics metrics) {
     this.paymentsRepository = paymentsRepository;
     this.bankClient = bankClient;
     this.validator = validator;
     this.idempotencyStore = idempotencyStore;
     this.requestFingerprint = requestFingerprint;
+    this.metrics = metrics;
   }
 
   public Payment getPaymentById(UUID id) {
@@ -95,16 +99,18 @@ public class PaymentGatewayService {
     List<String> errors = validator.validate(request);
     if (!errors.isEmpty()) {
       LOG.warn("Payment rejected: {}", errors);
+      metrics.paymentProcessed(PaymentStatus.REJECTED);
       throw new PaymentRejectedException(errors);
     }
 
     UUID id = UUID.randomUUID();
     BankPaymentResult result;
     try {
-      result = bankClient.authorize(request);
+      result = metrics.timeBankCall(() -> bankClient.authorize(request));
     } catch (BankUnavailableException e) {
       Payment failed = Payment.from(id, request, PaymentStatus.FAILED, null);
       paymentsRepository.add(failed);
+      metrics.paymentProcessed(PaymentStatus.FAILED);
       LOG.error("Payment {} failed: {}", id, e.getMessage());
       throw new PaymentFailedException(failed, e);
     }
@@ -112,6 +118,7 @@ public class PaymentGatewayService {
     PaymentStatus status = result.authorized() ? PaymentStatus.AUTHORIZED : PaymentStatus.DECLINED;
     Payment payment = Payment.from(id, request, status, result.authorizationCode());
     paymentsRepository.add(payment);
+    metrics.paymentProcessed(status);
     LOG.info("Payment {} processed: status={}, currency={}, amount={}",
         id, status.getName(), payment.currency(), payment.amount());
     return payment;

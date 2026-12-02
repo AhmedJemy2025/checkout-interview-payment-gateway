@@ -23,10 +23,12 @@ import com.checkout.payment.gateway.exception.PaymentNotFoundException;
 import com.checkout.payment.gateway.exception.PaymentRejectedException;
 import com.checkout.payment.gateway.idempotency.IdempotencyStore;
 import com.checkout.payment.gateway.idempotency.RequestFingerprint;
+import com.checkout.payment.gateway.metrics.PaymentMetrics;
 import com.checkout.payment.gateway.model.Payment;
 import com.checkout.payment.gateway.model.PostPaymentRequest;
 import com.checkout.payment.gateway.repository.PaymentsRepository;
 import com.checkout.payment.gateway.validation.PaymentRequestValidator;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -45,8 +47,10 @@ class PaymentGatewayServiceTest {
   private final PaymentsRepository repository = new PaymentsRepository();
   private final AcquiringBankClient bankClient = mock(AcquiringBankClient.class);
   private final PaymentRequestValidator validator = mock(PaymentRequestValidator.class);
+  private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
   private final PaymentGatewayService service = new PaymentGatewayService(
-      repository, bankClient, validator, new IdempotencyStore(), new RequestFingerprint());
+      repository, bankClient, validator, new IdempotencyStore(), new RequestFingerprint(),
+      new PaymentMetrics(meterRegistry));
 
   private final Logger serviceLogger = (Logger) LoggerFactory.getLogger(PaymentGatewayService.class);
   private final ListAppender<ILoggingEvent> logs = new ListAppender<>();
@@ -164,6 +168,71 @@ class PaymentGatewayServiceTest {
 
     assertThat(loggedText()).contains("rejected").contains("503");
     assertNoCardDataLogged();
+  }
+
+  @Nested
+  class Metrics {
+
+    @Test
+    void countsAuthorizedAndTimesBankCall() {
+      when(bankClient.authorize(REQUEST)).thenReturn(new BankPaymentResult(true, "auth-code"));
+
+      service.processPayment(REQUEST);
+
+      assertThat(processedCount("authorized")).isEqualTo(1);
+      assertThat(bankCallCount("authorized")).isEqualTo(1);
+    }
+
+    @Test
+    void countsDeclined() {
+      when(bankClient.authorize(REQUEST)).thenReturn(new BankPaymentResult(false, null));
+
+      service.processPayment(REQUEST);
+
+      assertThat(processedCount("declined")).isEqualTo(1);
+      assertThat(bankCallCount("declined")).isEqualTo(1);
+    }
+
+    @Test
+    void countsRejectedWithoutTimingBank() {
+      when(validator.validate(REQUEST)).thenReturn(List.of("cvv is required"));
+
+      catchThrowableOfType(() -> service.processPayment(REQUEST), PaymentRejectedException.class);
+
+      assertThat(processedCount("rejected")).isEqualTo(1);
+      assertThat(meterRegistry.find("bank.request.duration").timer()).isNull();
+    }
+
+    @Test
+    void countsFailedAndTimesUnavailableBank() {
+      when(bankClient.authorize(REQUEST))
+          .thenThrow(new BankUnavailableException("Acquiring bank returned 503", null));
+
+      catchThrowableOfType(() -> service.processPayment(REQUEST), PaymentFailedException.class);
+
+      assertThat(processedCount("failed")).isEqualTo(1);
+      assertThat(bankCallCount("unavailable")).isEqualTo(1);
+    }
+
+    @Test
+    void doesNotCountIdempotentReplay() {
+      when(bankClient.authorize(REQUEST)).thenReturn(new BankPaymentResult(true, "auth-code"));
+
+      service.processPayment(REQUEST, "order-1");
+      service.processPayment(REQUEST, "order-1");
+
+      assertThat(processedCount("authorized")).isEqualTo(1);
+    }
+
+    private double processedCount(String status) {
+      var counter = meterRegistry.find("payments.processed").tag("status", status).counter();
+      return counter == null ? 0 : counter.count();
+    }
+
+    private long bankCallCount(String outcome) {
+      var timer = meterRegistry.find("bank.request.duration").tag("outcome", outcome).timer();
+      return timer == null ? 0 : timer.count();
+    }
   }
 
   @Nested
