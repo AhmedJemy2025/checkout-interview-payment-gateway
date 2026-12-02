@@ -77,4 +77,15 @@ public class CommonExceptionHandler {
     LOG.info("Payment not found: {}", ex.getMessage());
     return ResponseEntity.status(HttpStatus.NOT_FOUND).body(new ErrorResponse("Payment not found"));
   }
+
+  @ExceptionHandler(Exception.class)
+  public ResponseEntity<ErrorResponse> handleUnexpected(Exception ex) {
+    if (ex instanceof org.springframework.web.ErrorResponse frameworkError) {
+      return ResponseEntity.status(frameworkError.getStatusCode())
+          .headers(frameworkError.getHeaders())
+          .body(new ErrorResponse(frameworkError.getBody().getDetail()));
+    }
+    LOG.error("Unexpected error", ex);
+    return ResponseEntity.internalServerError().body(new ErrorResponse("Internal server error"));
+  }
 }

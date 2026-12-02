@@ -10,6 +10,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -140,6 +141,24 @@ class PaymentGatewayControllerTest {
       mvc.perform(get("/payments/" + id))
           .andExpect(status().isOk())
           .andExpect(jsonPath("$.status").value("Failed"));
+    }
+
+    @Test
+    void returnsInternalServerErrorWithoutDetailsOnUnexpectedError() throws Exception {
+      when(bankClient.authorize(any()))
+          .thenThrow(new IllegalStateException("Acquiring bank rejected the request with 400"));
+
+      postPayment(VALID_REQUEST)
+          .andExpect(status().isInternalServerError())
+          .andExpect(jsonPath("$.message").value("Internal server error"))
+          .andExpect(content().string(not(containsString("400"))));
+    }
+
+    @Test
+    void keepsFrameworkErrorStatusesForUnsupportedMethods() throws Exception {
+      mvc.perform(put("/payments").contentType(MediaType.APPLICATION_JSON).content(VALID_REQUEST))
+          .andExpect(status().isMethodNotAllowed())
+          .andExpect(header().exists("Allow"));
     }
   }
 

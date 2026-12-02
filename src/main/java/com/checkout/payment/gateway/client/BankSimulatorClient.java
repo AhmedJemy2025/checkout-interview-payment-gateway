@@ -28,7 +28,7 @@ public class BankSimulatorClient implements AcquiringBankClient {
       BankPaymentResponse response = restTemplate.postForObject(
           paymentsUri, BankPaymentRequest.from(request), BankPaymentResponse.class);
       if (response == null) {
-        throw new IllegalStateException("Acquiring bank returned an empty response");
+        throw new BankUnavailableException("Acquiring bank returned an empty response", null);
       }
       return new BankPaymentResult(response.authorized(), response.authorizationCode());
     } catch (HttpServerErrorException e) {
@@ -39,7 +39,7 @@ public class BankSimulatorClient implements AcquiringBankClient {
       throw new IllegalStateException(
           "Acquiring bank rejected the request with " + e.getStatusCode(), e);
     } catch (RestClientException e) {
-      throw new IllegalStateException("Acquiring bank returned an unreadable response", e);
+      throw new BankUnavailableException("Acquiring bank returned an unreadable response", e);
     }
   }
 }

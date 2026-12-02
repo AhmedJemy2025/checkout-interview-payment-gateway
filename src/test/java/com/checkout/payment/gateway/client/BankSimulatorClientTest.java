@@ -149,22 +149,21 @@ class BankSimulatorClientTest {
   }
 
   @Test
-  void treatsEmptyResponseBodyAsGatewayBug() {
+  void treatsEmptyResponseBodyAsUnknownOutcome() {
     bank.expect(requestTo(BANK_URL)).andRespond(withSuccess());
 
     assertThatThrownBy(() -> client.authorize(request(4)))
-        .isInstanceOf(IllegalStateException.class)
+        .isInstanceOf(BankUnavailableException.class)
         .hasMessage("Acquiring bank returned an empty response");
   }
 
   @Test
-  void treatsUnreadableResponseBodyAsGatewayBug() {
+  void treatsUnreadableResponseBodyAsUnknownOutcome() {
     bank.expect(requestTo(BANK_URL))
         .andRespond(withSuccess("<html>oops</html>", MediaType.APPLICATION_JSON));
 
     assertThatThrownBy(() -> client.authorize(request(4)))
-        .isInstanceOf(IllegalStateException.class)
-        .isNotInstanceOf(BankUnavailableException.class)
+        .isInstanceOf(BankUnavailableException.class)
         .hasMessage("Acquiring bank returned an unreadable response");
   }
 

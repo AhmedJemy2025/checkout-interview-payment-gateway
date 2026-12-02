@@ -215,12 +215,14 @@ ISO 4217 code or the bank URL is missing.
 **Statuses**
 
 - **Rejected** payments are not stored and get no id — the spec says no payment is created.
-- **Failed** is an addition beyond the spec's `Authorized`/`Declined`. When the bank returns 5xx
-  or times out, the outcome is unknown; reporting `Declined` would be wrong and the shopper may
-  even have been charged. The payment is stored as `Failed` and its id returned with a `502` so
-  the merchant can reconcile. This is a deliberate deviation from the spec.
-- A bank `400` or empty response after our own validation passed indicates a gateway bug, so it
-  surfaces as a `500`, not as a decline.
+- **Failed** is an addition beyond the spec's `Authorized`/`Declined`. When the bank returns 5xx,
+  times out, or answers `200` with an empty or unreadable body, the outcome is unknown; reporting
+  `Declined` would be wrong and the shopper may even have been charged. The payment is stored as
+  `Failed` and its id returned with a `502` so the merchant can reconcile. This is a deliberate
+  deviation from the spec.
+- A bank `400` after our own validation passed means the bank refused to process the request, so
+  it is a gateway bug: it surfaces as a `500`, not as a decline. Any unexpected error returns
+  `500 {"message": "Internal server error"}` with no internal details; the stack trace is logged.
 
 **Validation**
 
@@ -348,7 +350,7 @@ Written test-first. 176 tests:
 | `PostPaymentRequestTest`, `PaymentTest`, `PaymentResponseTest`, `PaymentStatusTest` | JSON mapping, leading zeros, masking, no card data stored or exposed |
 | `PaymentPropertiesTest` | Configuration binding and fail-fast startup |
 | `PaymentRequestValidatorTest` | Every rule and boundary (13/14/19/20 digits, month 0/1/12/13, current vs last month, …) with a fixed clock |
-| `BankSimulatorClientTest` | Exact JSON sent to the bank; authorized/declined/503/500/timeout/connection refused/400, via `MockRestServiceServer` |
+| `BankSimulatorClientTest` | Exact JSON sent to the bank; authorized/declined/503/500/timeout/connection refused/400/empty/unreadable, via `MockRestServiceServer` |
 | `PaymentsRepositoryTest` | Storage, concurrent writes |
 | `PaymentGatewayServiceTest` | Orchestration with a mocked bank; no card data in logs; metrics; idempotency |
 | `IdempotencyStoreTest`, `RequestFingerprintTest` | Reservation outcomes, 50-thread race on one key, fingerprint properties |
