@@ -215,14 +215,15 @@ ISO 4217 code or the bank URL is missing.
 **Statuses**
 
 - **Rejected** payments are not stored and get no id — the spec says no payment is created.
-- **Failed** is an addition beyond the spec's `Authorized`/`Declined`. When the bank returns 5xx,
-  times out, or answers `200` with an empty or unreadable body, the outcome is unknown; reporting
-  `Declined` would be wrong and the shopper may even have been charged. The payment is stored as
-  `Failed` and its id returned with a `502` so the merchant can reconcile. This is a deliberate
-  deviation from the spec.
-- A bank `400` after our own validation passed means the bank refused to process the request, so
-  it is a gateway bug: it surfaces as a `500`, not as a decline. Any unexpected error returns
-  `500 {"message": "Internal server error"}` with no internal details; the stack trace is logged.
+- **Failed** is an addition beyond the spec's `Authorized`/`Declined`. When the bank returns 5xx
+  or times out, the outcome is unknown; reporting `Declined` would be wrong and the shopper may
+  even have been charged. The payment is stored as `Failed` and its id returned with a `502` so
+  the merchant can reconcile. This is a deliberate deviation from the spec.
+- A bank `400`, empty or unreadable response after our own validation passed indicates a gateway
+  bug, so it surfaces as a `500`, not as a decline. This assumes the bank honours its contract: a
+  `200` with a broken body is not treated as an unknown outcome, so no `Failed` payment is stored
+  for it. Any unexpected error returns `500 {"message": "Internal server error"}` with no internal
+  details; the stack trace is logged.
 
 **Validation**
 
