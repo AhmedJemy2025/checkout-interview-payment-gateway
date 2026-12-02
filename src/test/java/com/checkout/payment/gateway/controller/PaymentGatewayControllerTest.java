@@ -1,5 +1,8 @@
 package com.checkout.payment.gateway.controller;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.not;
@@ -23,6 +26,8 @@ import com.checkout.payment.gateway.exception.BankUnavailableException;
 import com.checkout.payment.gateway.model.Payment;
 import com.checkout.payment.gateway.repository.PaymentsRepository;
 import com.jayway.jsonpath.JsonPath;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.util.UUID;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -55,6 +60,8 @@ class PaymentGatewayControllerTest {
   private MockMvc mvc;
   @Autowired
   private PaymentsRepository paymentsRepository;
+  @Autowired
+  private MeterRegistry meterRegistry;
   @MockBean
   private AcquiringBankClient bankClient;
 
@@ -159,6 +166,83 @@ class PaymentGatewayControllerTest {
       mvc.perform(put("/payments").contentType(MediaType.APPLICATION_JSON).content(VALID_REQUEST))
           .andExpect(status().isMethodNotAllowed())
           .andExpect(header().exists("Allow"));
+    }
+  }
+
+  @Nested
+  class MissingFields {
+
+    @Test
+    void reportsEveryMissingFieldTogetherWithoutCallingBank() throws Exception {
+      postPayment("{}")
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.status").value("Rejected"))
+          .andExpect(jsonPath("$.errors").value(contains(
+              "amount is required",
+              "card_number is required",
+              "currency is required",
+              "cvv is required",
+              "expiry_month is required",
+              "expiry_year is required")))
+          .andExpect(jsonPath("$.id").doesNotExist());
+
+      verify(bankClient, never()).authorize(any());
+    }
+
+    @Test
+    void treatsExplicitNullAndBlankValuesAsMissing() throws Exception {
+      postPayment("""
+          {
+            "card_number": null,
+            "expiry_month": 4,
+            "expiry_year": 2030,
+            "currency": " ",
+            "amount": 100,
+            "cvv": ""
+          }
+          """)
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.errors").value(contains(
+              "card_number is required", "currency is required", "cvv is required")));
+    }
+
+    @Test
+    void reportsMissingFieldsBeforeSemanticErrors() throws Exception {
+      postPayment("""
+          {
+            "card_number": "2222405343248877",
+            "expiry_month": 4,
+            "expiry_year": 2030,
+            "currency": "JPY",
+            "amount": 100
+          }
+          """)
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.errors").value(contains("cvv is required")));
+    }
+
+    @Test
+    void publishesRequiredFieldsInApiDocs() throws Exception {
+      mvc.perform(get("/v3/api-docs"))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.components.schemas.PostPaymentRequest.required").value(
+              containsInAnyOrder("card_number", "expiry_month", "expiry_year", "currency",
+                  "amount", "cvv")));
+    }
+
+    @Test
+    void countsMissingFieldRequestsAsRejected() throws Exception {
+      double before = rejectedCount();
+
+      postPayment("{}").andExpect(status().isBadRequest());
+
+      assertThat(rejectedCount()).isEqualTo(before + 1);
+    }
+
+    private double rejectedCount() {
+      Counter counter = meterRegistry.find("payments.processed")
+          .tag("status", "rejected").counter();
+      return counter == null ? 0 : counter.count();
     }
   }
 

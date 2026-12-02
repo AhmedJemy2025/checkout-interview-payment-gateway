@@ -162,12 +162,12 @@ Merchant
 CorrelationIdFilter ─── X-Request-Id → MDC (every log line) → response header
   │
   ▼
-PaymentGatewayController ── HTTP mapping only
-  │                         CommonExceptionHandler: 400 Rejected / 404 / 409 / 422 / 502 Failed
+PaymentGatewayController ── HTTP mapping; @Valid checks required fields
+  │                         CommonExceptionHandler: 400 Rejected / 404 / 409 / 422 / 500 / 502 Failed
   ▼
 PaymentGatewayService ───── orchestration
   ├─ IdempotencyStore + RequestFingerprint ── replay / mismatch / in-progress
-  ├─ PaymentRequestValidator ──────────────── field rules (PaymentProperties, Clock)
+  ├─ PaymentRequestValidator ──────────────── semantic rules (PaymentProperties, Clock)
   ├─ AcquiringBankClient ◀── BankSimulatorClient (RestTemplate, configured timeouts)
   ├─ PaymentsRepository ───────────────────── in-memory ConcurrentHashMap<UUID, Payment>
   └─ PaymentMetrics ───────────────────────── Micrometer counters and timers
@@ -178,7 +178,7 @@ PaymentGatewayService ───── orchestration
 | `controller` | Endpoints; converts service results to HTTP |
 | `exception` | Domain exceptions and their HTTP mapping |
 | `service` | Validate → call bank → store → respond |
-| `validation` | Request field rules |
+| `validation` | Semantic request rules (required fields are declared on the model) |
 | `client` | Bank wire format and error translation, behind the `AcquiringBankClient` interface |
 | `repository` | Payment storage |
 | `idempotency` | Safe retries |
@@ -227,8 +227,12 @@ ISO 4217 code or the bank URL is missing.
 
 **Validation**
 
-- Hand-written validator (no extra dependency), collecting all errors so merchants can fix a
-  request in one round trip.
+- Two layers. Required fields are part of the contract: `@NotNull`/`@NotBlank` on
+  `PostPaymentRequest`, enforced by `@Valid` (Bean Validation, `spring-boot-starter-validation`)
+  so they also show as required in Swagger. Semantic rules (format, ranges, expiry, supported
+  currency) live in `PaymentRequestValidator`, which can rely on the fields being present.
+- Each layer reports all of its errors at once. Missing fields are reported first; semantic
+  errors appear once every required field is present.
 - A card is valid through the end of its expiry month: `04/2026` is accepted throughout April
   2026. Expiry is compared in UTC via an injected `Clock`.
 - Currency codes are case-sensitive (`gbp` is rejected, not normalised).
@@ -356,7 +360,7 @@ Written test-first. 176 tests:
 | `PaymentGatewayServiceTest` | Orchestration with a mocked bank; no card data in logs; metrics; idempotency |
 | `IdempotencyStoreTest`, `RequestFingerprintTest` | Reservation outcomes, 50-thread race on one key, fingerprint properties |
 | `CorrelationIdFilterTest` | Header reuse/generation, injection attempts, MDC cleanup |
-| `PaymentGatewayControllerTest` | Full application with only the bank client mocked: status codes, response bodies, strict JSON, idempotency headers |
+| `PaymentGatewayControllerTest` | Full application with only the bank client mocked: status codes, response bodies, required fields, strict JSON, idempotency headers |
 | `ActuatorEndpointsTest` | Health and metrics exposed; `env`, `heapdump`, etc. not exposed |
 | `BankSimulatorE2ETest` | Gateway over real HTTP against the Mountebank simulator: authorized, declined, failed (503), rejected, idempotent replay |
 

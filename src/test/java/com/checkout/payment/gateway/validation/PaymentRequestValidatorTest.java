@@ -9,7 +9,6 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.Duration;
-import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -35,20 +34,6 @@ class PaymentRequestValidatorTest {
   @Test
   void acceptsValidRequest() {
     assertThat(validator.validate(valid())).isEmpty();
-  }
-
-  @Test
-  void reportsEveryMissingField() {
-    List<String> errors =
-        validator.validate(new PostPaymentRequest(null, null, null, null, null, null));
-
-    assertThat(errors).containsExactlyInAnyOrder(
-        "card_number is required",
-        "expiry_month is required",
-        "expiry_year is required",
-        "currency is required",
-        "amount is required",
-        "cvv is required");
   }
 
   @Test
@@ -80,12 +65,6 @@ class PaymentRequestValidatorTest {
     void rejectsNonNumericCharacters(String cardNumber) {
       assertThat(validator.validate(withCardNumber(cardNumber)))
           .contains("card_number must contain only digits");
-    }
-
-    @Test
-    void rejectsBlank() {
-      assertThat(validator.validate(withCardNumber("")))
-          .containsExactly("card_number is required");
     }
 
     private PostPaymentRequest withCardNumber(String cardNumber) {
@@ -170,12 +149,6 @@ class PaymentRequestValidatorTest {
           .containsExactly("currency must be 3 characters");
     }
 
-    @Test
-    void rejectsBlank() {
-      assertThat(validator.validate(withCurrency(" ")))
-          .containsExactly("currency is required");
-    }
-
     private PostPaymentRequest withCurrency(String currency) {
       return new PostPaymentRequest("2222405343248877", 4, 2028, currency, 100, "123");
     }
@@ -223,12 +196,6 @@ class PaymentRequestValidatorTest {
     void rejectsNonNumericCharacters(String cvv) {
       assertThat(validator.validate(withCvv(cvv)))
           .contains("cvv must contain only digits");
-    }
-
-    @Test
-    void rejectsBlank() {
-      assertThat(validator.validate(withCvv("")))
-          .containsExactly("cvv is required");
     }
 
     private PostPaymentRequest withCvv(String cvv) {

@@ -13,6 +13,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.validation.FieldError;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -31,6 +33,19 @@ public class CommonExceptionHandler {
   @ExceptionHandler(PaymentRejectedException.class)
   public ResponseEntity<RejectedPaymentResponse> handleRejected(PaymentRejectedException ex) {
     return ResponseEntity.badRequest().body(new RejectedPaymentResponse(ex.getErrors()));
+  }
+
+  @ExceptionHandler(MethodArgumentNotValidException.class)
+  public ResponseEntity<RejectedPaymentResponse> handleMissingFields(
+      MethodArgumentNotValidException ex) {
+    List<String> errors = ex.getBindingResult().getFieldErrors().stream()
+        .map(FieldError::getDefaultMessage)
+        .distinct()
+        .sorted()
+        .toList();
+    LOG.warn("Payment rejected: {}", errors);
+    metrics.paymentProcessed(PaymentStatus.REJECTED);
+    return ResponseEntity.badRequest().body(new RejectedPaymentResponse(errors));
   }
 
   // Jackson messages can include the offending value (e.g. a card number), so only the field

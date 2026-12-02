@@ -4,6 +4,7 @@ import com.checkout.payment.gateway.model.PaymentResponse;
 import com.checkout.payment.gateway.model.PostPaymentRequest;
 import com.checkout.payment.gateway.service.PaymentGatewayService;
 import com.checkout.payment.gateway.service.ProcessedPayment;
+import jakarta.validation.Valid;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -28,7 +29,8 @@ public class PaymentGatewayController {
   public static final String REPLAYED_HEADER = "Idempotent-Replayed";
 
   @PostMapping
-  public ResponseEntity<PaymentResponse> processPayment(@RequestBody PostPaymentRequest request,
+  public ResponseEntity<PaymentResponse> processPayment(
+      @Valid @RequestBody PostPaymentRequest request,
       @RequestHeader(value = IDEMPOTENCY_KEY_HEADER, required = false) String idempotencyKey) {
     ProcessedPayment result = paymentGatewayService.processPayment(request, idempotencyKey);
     ResponseEntity.BodyBuilder response = ResponseEntity.ok();

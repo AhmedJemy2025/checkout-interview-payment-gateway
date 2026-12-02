@@ -341,6 +341,9 @@ class PaymentGatewayServiceTest {
   }
 
   private void assertNoCardDataLogged() {
-    assertThat(loggedText()).doesNotContain(REQUEST.cardNumber()).doesNotContain(REQUEST.cvv());
+    // whole-token match: a random payment id can contain the CVV digits as a substring
+    assertThat(loggedText())
+        .doesNotContain(REQUEST.cardNumber())
+        .doesNotContainPattern("\\b" + REQUEST.cvv() + "\\b");
   }
 }
