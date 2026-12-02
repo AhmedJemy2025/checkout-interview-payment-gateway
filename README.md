@@ -367,7 +367,11 @@ Written test-first. 176 tests:
 ## Future work
 
 - **Persistent storage** (database) for payments and idempotency keys, with key expiry (e.g.
-  24h) and merchant scoping, shared across instances (e.g. Redis).
+  24h) and merchant scoping, shared across instances (e.g. Redis). With durable storage, save the
+  payment as `Pending` before calling the bank and update it with the outcome afterwards, so a
+  crash mid-call leaves a record to reconcile. Today the payment is written once, after the bank
+  responds: with in-memory storage a crash loses every payment anyway, so a `Pending` record
+  would add nothing.
 - **Authentication and merchant accounts**; payments scoped per merchant.
 - **Tokenization**: a hosted card-capture form sends card data straight to a vault and the
   merchant pays with a token, keeping merchants out of PCI scope.
