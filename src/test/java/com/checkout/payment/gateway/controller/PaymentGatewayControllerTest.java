@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -214,6 +215,12 @@ class PaymentGatewayControllerTest {
       mvc.perform(get("/payments/" + UUID.randomUUID()))
           .andExpect(status().isNotFound())
           .andExpect(jsonPath("$.message").value("Payment not found"));
+    }
+
+    @Test
+    void echoesRequestIdHeader() throws Exception {
+      mvc.perform(get("/payments/" + UUID.randomUUID()).header("X-Request-Id", "merchant-req-1"))
+          .andExpect(header().string("X-Request-Id", "merchant-req-1"));
     }
 
     @Test
