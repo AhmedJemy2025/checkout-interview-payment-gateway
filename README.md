@@ -3,8 +3,9 @@
 A payment gateway API that lets merchants process card payments through an acquiring bank and
 retrieve previously made payments. The acquiring bank is simulated with Mountebank.
 
-- **Process a payment** — `POST /payments` returns `Authorized`, `Declined`, or `Rejected`
-  (invalid request, bank not called).
+- **Process a payment** — `POST /payments` returns `Authorized`, `Declined`, `Rejected`
+  (invalid request, bank not called), or `Failed` (bank unavailable, outcome unknown; the payment
+  is stored so it can be reconciled).
 - **Retrieve a payment** — `GET /payments/{id}` returns the stored payment with only the last four
   card digits.
 
