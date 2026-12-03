@@ -41,19 +41,26 @@ docker compose up -d     # bank simulator on :8080
 ### Test
 
 ```bash
-./gradlew test       # unit, integration and API tests; no Docker needed
-./gradlew e2eTest    # end-to-end against the real bank simulator container (needs Docker)
-open build/reports/tests/test/index.html
+./gradlew test e2eTest   # everything
+./gradlew test           # unit, integration and API tests; no Docker needed
+./gradlew e2eTest        # end-to-end against the real bank simulator container (needs Docker)
 ```
 
+Reports: `build/reports/tests/test/index.html` and `build/reports/tests/e2eTest/index.html`.
+
 `e2eTest` uses Testcontainers to start the same Mountebank image and imposter configuration as
-`docker-compose.yml`; the tests are skipped if Docker is unavailable. With **Colima**, point
-Testcontainers at its socket:
+`docker-compose.yml`, so `docker compose up` is not needed. If Docker is unavailable the e2e tests
+are **skipped, not failed** — check the e2eTest report shows 5 passed. With **Colima**, point
+Testcontainers at its socket (one-time setup):
 
 ```bash
 echo "docker.host=unix://$HOME/.colima/default/docker.sock" >> ~/.testcontainers.properties
-export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
+echo 'export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock' >> ~/.zshrc
 ```
+
+To run the tests from IntelliJ, open a new terminal or restart IntelliJ after this so it sees the
+variable, or add `TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock` under
+**Environment variables** in the test run configuration.
 
 ### Bank simulator test cards
 
