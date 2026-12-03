@@ -59,7 +59,7 @@ public class PaymentGatewayService {
       case MISMATCH -> throw new IdempotencyKeyMismatchException(idempotencyKey);
       case IN_PROGRESS -> throw new IdempotencyKeyInProgressException(idempotencyKey);
       case REPLAY -> replay(reservation.resourceId(), idempotencyKey);
-      case NEW -> processReservedPayment(request, idempotencyKey);
+      case NEW -> processPaymentWithIdempotency(request, idempotencyKey);
     };
   }
 
@@ -73,7 +73,7 @@ public class PaymentGatewayService {
   }
 
 
-  private PaymentResult processReservedPayment(PaymentRequest request, String idempotencyKey) {
+  private PaymentResult processPaymentWithIdempotency(PaymentRequest request, String idempotencyKey) {
     try {
       Payment payment = processPayment(request);
       idempotencyStore.complete(idempotencyKey, payment.id());
