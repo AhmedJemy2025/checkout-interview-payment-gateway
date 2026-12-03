@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -20,16 +19,13 @@ import com.checkout.payment.gateway.exception.BankUnavailableException;
 import com.checkout.payment.gateway.exception.IdempotencyKeyMismatchException;
 import com.checkout.payment.gateway.exception.PaymentFailedException;
 import com.checkout.payment.gateway.exception.PaymentNotFoundException;
-import com.checkout.payment.gateway.exception.PaymentRejectedException;
 import com.checkout.payment.gateway.idempotency.IdempotencyStore;
 import com.checkout.payment.gateway.idempotency.RequestFingerprint;
 import com.checkout.payment.gateway.metrics.PaymentMetrics;
 import com.checkout.payment.gateway.model.Payment;
 import com.checkout.payment.gateway.model.PaymentRequest;
 import com.checkout.payment.gateway.repository.PaymentsRepository;
-import com.checkout.payment.gateway.validation.PaymentRequestValidator;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
-import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -46,10 +42,9 @@ class PaymentGatewayServiceTest {
 
   private final PaymentsRepository repository = new PaymentsRepository();
   private final AcquiringBankClient bankClient = mock(AcquiringBankClient.class);
-  private final PaymentRequestValidator validator = mock(PaymentRequestValidator.class);
   private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
   private final PaymentGatewayService service = new PaymentGatewayService(
-      repository, bankClient, validator, new IdempotencyStore(), new RequestFingerprint(),
+      repository, bankClient, new IdempotencyStore(), new RequestFingerprint(),
       new PaymentMetrics(meterRegistry));
 
   private final Logger serviceLogger = (Logger) LoggerFactory.getLogger(PaymentGatewayService.class);
@@ -57,7 +52,6 @@ class PaymentGatewayServiceTest {
 
   @BeforeEach
   void setUp() {
-    when(validator.validate(any())).thenReturn(List.of());
     logs.start();
     serviceLogger.addAppender(logs);
   }
@@ -100,17 +94,6 @@ class PaymentGatewayServiceTest {
 
     assertThat(service.processPayment(REQUEST, null).payment().id())
         .isNotEqualTo(service.processPayment(REQUEST, null).payment().id());
-  }
-
-  @Test
-  void rejectsInvalidRequestWithoutCallingBank() {
-    when(validator.validate(REQUEST)).thenReturn(List.of("cvv is required", "card has expired"));
-
-    PaymentRejectedException exception =
-        catchThrowableOfType(() -> service.processPayment(REQUEST, null), PaymentRejectedException.class);
-
-    assertThat(exception.getErrors()).containsExactly("cvv is required", "card has expired");
-    verify(bankClient, never()).authorize(any());
   }
 
   @Test
@@ -157,16 +140,12 @@ class PaymentGatewayServiceTest {
   }
 
   @Test
-  void logsRejectedAndFailedPaymentsWithoutCardData() {
-    when(validator.validate(REQUEST)).thenReturn(List.of("cvv must be 3 or 4 digits"));
-    catchThrowableOfType(() -> service.processPayment(REQUEST, null), PaymentRejectedException.class);
-
-    when(validator.validate(REQUEST)).thenReturn(List.of());
+  void logsFailedPaymentWithoutCardData() {
     when(bankClient.authorize(REQUEST))
         .thenThrow(new BankUnavailableException("Acquiring bank returned 503", null));
     catchThrowableOfType(() -> service.processPayment(REQUEST, null), PaymentFailedException.class);
 
-    assertThat(loggedText()).contains("rejected").contains("503");
+    assertThat(loggedText()).contains("failed").contains("503");
     assertNoCardDataLogged();
   }
 
@@ -191,16 +170,6 @@ class PaymentGatewayServiceTest {
 
       assertThat(processedCount("declined")).isEqualTo(1);
       assertThat(bankCallCount("declined")).isEqualTo(1);
-    }
-
-    @Test
-    void doesNotCountRejectedRequestsOrTimeBank() {
-      when(validator.validate(REQUEST)).thenReturn(List.of("cvv must be 3 or 4 digits"));
-
-      catchThrowableOfType(() -> service.processPayment(REQUEST, null), PaymentRejectedException.class);
-
-      assertThat(meterRegistry.find("payments.processed").counter()).isNull();
-      assertThat(meterRegistry.find("bank.request.duration").timer()).isNull();
     }
 
     @Test
@@ -291,18 +260,6 @@ class PaymentGatewayServiceTest {
       assertThatThrownBy(() -> service.processPayment(differentAmount, KEY))
           .isInstanceOf(IdempotencyKeyMismatchException.class);
       verify(bankClient, times(1)).authorize(any());
-    }
-
-    @Test
-    void rejectedRequestDoesNotConsumeKey() {
-      when(validator.validate(REQUEST)).thenReturn(List.of("cvv is required"));
-      catchThrowableOfType(() -> service.processPayment(REQUEST, KEY),
-          PaymentRejectedException.class);
-
-      when(validator.validate(REQUEST)).thenReturn(List.of());
-      when(bankClient.authorize(REQUEST)).thenReturn(new BankPaymentResult(true, "auth-code"));
-
-      assertThat(service.processPayment(REQUEST, KEY).replayed()).isFalse();
     }
 
     @Test

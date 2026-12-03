@@ -162,12 +162,13 @@ Merchant
 CorrelationIdFilter ─── X-Request-Id → MDC (every log line) → response header
   │
   ▼
-PaymentGatewayController ── HTTP mapping; @Valid checks required fields
+PaymentGatewayController ── HTTP mapping; @Valid runs all validation
+  │  ├─ required fields ──── @NotNull / @NotBlank on PaymentRequest
+  │  └─ @ValidPaymentRequest ─ PaymentRequestValidator (PaymentProperties, Clock)
   │                         CommonExceptionHandler: 400 Rejected / 404 / 409 / 422 / 500 / 502 Failed
   ▼
-PaymentGatewayService ───── orchestration
+PaymentGatewayService ───── orchestration of a valid request
   ├─ IdempotencyStore + RequestFingerprint ── replay / mismatch / in-progress
-  ├─ PaymentRequestValidator ──────────────── semantic rules (PaymentProperties, Clock)
   ├─ AcquiringBankClient ◀── BankSimulatorClient (RestTemplate, configured timeouts)
   ├─ PaymentsRepository ───────────────────── in-memory ConcurrentHashMap<UUID, Payment>
   └─ PaymentMetrics ───────────────────────── Micrometer counters and timers
@@ -177,8 +178,8 @@ PaymentGatewayService ───── orchestration
 |---|---|
 | `controller` | Endpoints; converts service results to HTTP |
 | `exception` | Domain exceptions and their HTTP mapping |
-| `service` | Validate → call bank → store → respond |
-| `validation` | Semantic request rules (required fields are declared on the model) |
+| `service` | Idempotency → call bank → store → respond |
+| `validation` | Semantic request rules and the `@ValidPaymentRequest` constraint that applies them |
 | `client` | Bank wire format and error translation, behind the `AcquiringBankClient` interface |
 | `repository` | Payment storage |
 | `idempotency` | Safe retries |
@@ -227,12 +228,15 @@ ISO 4217 code or the bank URL is missing.
 
 **Validation**
 
-- Two layers. Required fields are part of the contract: `@NotNull`/`@NotBlank` on
-  `PaymentRequest`, enforced by `@Valid` (Bean Validation, `spring-boot-starter-validation`)
-  so they also show as required in Swagger. Semantic rules (format, ranges, expiry, supported
-  currency) live in `PaymentRequestValidator`, which can rely on the fields being present.
-- Each layer reports all of its errors at once. Missing fields are reported first; semantic
-  errors appear once every required field is present.
+- All validation runs at the controller boundary through `@Valid` (Bean Validation,
+  `spring-boot-starter-validation`), before the service is called. Required fields are
+  `@NotNull`/`@NotBlank` on `PaymentRequest`, so they also show as required in Swagger. The
+  semantic rules (format, ranges, expiry, supported currency) live in `PaymentRequestValidator`
+  and are plugged in through a class-level `@ValidPaymentRequest` constraint.
+- Missing fields and semantic errors are reported together in a single response. The service
+  assumes a valid request and contains no validation.
+- Rule messages can contain request values, so they are escaped before being handed to Bean
+  Validation, which would otherwise interpret `{...}` and `${...}` in them.
 - A card is valid through the end of its expiry month: `04/2026` is accepted throughout April
   2026. Expiry is compared in UTC via an injected `Clock`.
 - Currency codes are case-sensitive (`gbp` is rejected, not normalised).
@@ -360,6 +364,7 @@ Written test-first. 176 tests:
 | `PaymentRequestTest`, `PaymentTest`, `PaymentResponseTest`, `PaymentStatusTest` | JSON mapping, leading zeros, masking, no card data stored or exposed |
 | `PaymentPropertiesTest` | Configuration binding and fail-fast startup |
 | `PaymentRequestValidatorTest` | Every rule and boundary (13/14/19/20 digits, month 0/1/12/13, current vs last month, …) with a fixed clock |
+| `PaymentRequestConstraintValidatorTest` | Each rule error becomes its own violation; template syntax in messages is not interpreted |
 | `BankSimulatorClientTest` | Exact JSON sent to the bank; authorized/declined/503/500/timeout/connection refused/400/empty/unreadable, via `MockRestServiceServer` |
 | `PaymentsRepositoryTest` | Storage, concurrent writes |
 | `PaymentGatewayServiceTest` | Orchestration with a mocked bank; no card data in logs; metrics; idempotency |

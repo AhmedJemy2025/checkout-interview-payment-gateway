@@ -208,7 +208,7 @@ class PaymentGatewayControllerTest {
     }
 
     @Test
-    void reportsMissingFieldsBeforeSemanticErrors() throws Exception {
+    void reportsMissingFieldsAndSemanticErrorsTogether() throws Exception {
       postPayment("""
           {
             "card_number": "2222405343248877",
@@ -219,7 +219,8 @@ class PaymentGatewayControllerTest {
           }
           """)
           .andExpect(status().isBadRequest())
-          .andExpect(jsonPath("$.errors").value(contains("cvv is required")));
+          .andExpect(jsonPath("$.errors").value(contains(
+              "currency JPY is not supported", "cvv is required")));
     }
 
     @Test
@@ -358,6 +359,19 @@ class PaymentGatewayControllerTest {
           .andExpect(status().isUnprocessableEntity())
           .andExpect(jsonPath("$.message")
               .value("Idempotency-Key was used with a different request"));
+    }
+
+    @Test
+    void rejectedRequestDoesNotConsumeKey() throws Exception {
+      when(bankClient.authorize(any())).thenReturn(new BankPaymentResult(true, "auth-code"));
+      String key = UUID.randomUUID().toString();
+
+      postPayment(VALID_REQUEST.replace("\"GBP\"", "\"JPY\""), key)
+          .andExpect(status().isBadRequest());
+
+      postPayment(VALID_REQUEST, key)
+          .andExpect(status().isOk())
+          .andExpect(header().doesNotExist("Idempotent-Replayed"));
     }
 
     @Test

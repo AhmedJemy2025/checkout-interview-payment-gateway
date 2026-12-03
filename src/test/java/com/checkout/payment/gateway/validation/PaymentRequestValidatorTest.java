@@ -37,6 +37,13 @@ class PaymentRequestValidatorTest {
   }
 
   @Test
+  void leavesMissingFieldsToTheRequiredFieldConstraints() {
+    assertThat(validator.validate(new PaymentRequest(null, null, null, null, null, null)))
+        .isEmpty();
+    assertThat(validator.validate(new PaymentRequest("", 4, null, " ", 100, ""))).isEmpty();
+  }
+
+  @Test
   void reportsAllErrorsAtOnce() {
     PaymentRequest request =
         new PaymentRequest("123", 13, 2028, "JPY", 0, "12");

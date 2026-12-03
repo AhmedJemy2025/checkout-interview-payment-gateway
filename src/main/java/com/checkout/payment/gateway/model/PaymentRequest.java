@@ -1,9 +1,11 @@
 package com.checkout.payment.gateway.model;
 
+import com.checkout.payment.gateway.validation.ValidPaymentRequest;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 
+@ValidPaymentRequest
 public record PaymentRequest(
     @NotBlank(message = "card_number is required")
     @JsonProperty("card_number") String cardNumber,

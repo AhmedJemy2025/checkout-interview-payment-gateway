@@ -12,7 +12,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
-import org.springframework.validation.FieldError;
+import org.springframework.validation.ObjectError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -23,16 +23,11 @@ public class CommonExceptionHandler {
 
   private static final Logger LOG = LoggerFactory.getLogger(CommonExceptionHandler.class);
 
-  @ExceptionHandler(PaymentRejectedException.class)
-  public ResponseEntity<RejectedPaymentResponse> handleRejected(PaymentRejectedException ex) {
-    return ResponseEntity.badRequest().body(new RejectedPaymentResponse(ex.getErrors()));
-  }
-
   @ExceptionHandler(MethodArgumentNotValidException.class)
-  public ResponseEntity<RejectedPaymentResponse> handleMissingFields(
+  public ResponseEntity<RejectedPaymentResponse> handleInvalidRequest(
       MethodArgumentNotValidException ex) {
-    List<String> errors = ex.getBindingResult().getFieldErrors().stream()
-        .map(FieldError::getDefaultMessage)
+    List<String> errors = ex.getBindingResult().getAllErrors().stream()
+        .map(ObjectError::getDefaultMessage)
         .distinct()
         .sorted()
         .toList();

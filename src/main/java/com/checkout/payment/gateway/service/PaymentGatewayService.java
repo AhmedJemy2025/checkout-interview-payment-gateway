@@ -8,7 +8,6 @@ import com.checkout.payment.gateway.exception.IdempotencyKeyInProgressException;
 import com.checkout.payment.gateway.exception.IdempotencyKeyMismatchException;
 import com.checkout.payment.gateway.exception.PaymentFailedException;
 import com.checkout.payment.gateway.exception.PaymentNotFoundException;
-import com.checkout.payment.gateway.exception.PaymentRejectedException;
 import com.checkout.payment.gateway.idempotency.IdempotencyStore;
 import com.checkout.payment.gateway.idempotency.IdempotencyStore.Reservation;
 import com.checkout.payment.gateway.idempotency.RequestFingerprint;
@@ -16,8 +15,6 @@ import com.checkout.payment.gateway.metrics.PaymentMetrics;
 import com.checkout.payment.gateway.model.Payment;
 import com.checkout.payment.gateway.model.PaymentRequest;
 import com.checkout.payment.gateway.repository.PaymentsRepository;
-import com.checkout.payment.gateway.validation.PaymentRequestValidator;
-import java.util.List;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -31,18 +28,15 @@ public class PaymentGatewayService {
 
   private final PaymentsRepository paymentsRepository;
   private final AcquiringBankClient bankClient;
-  private final PaymentRequestValidator validator;
   private final IdempotencyStore idempotencyStore;
   private final RequestFingerprint requestFingerprint;
   private final PaymentMetrics metrics;
 
   public PaymentGatewayService(PaymentsRepository paymentsRepository,
-      AcquiringBankClient bankClient, PaymentRequestValidator validator,
-      IdempotencyStore idempotencyStore, RequestFingerprint requestFingerprint,
-      PaymentMetrics metrics) {
+      AcquiringBankClient bankClient, IdempotencyStore idempotencyStore,
+      RequestFingerprint requestFingerprint, PaymentMetrics metrics) {
     this.paymentsRepository = paymentsRepository;
     this.bankClient = bankClient;
-    this.validator = validator;
     this.idempotencyStore = idempotencyStore;
     this.requestFingerprint = requestFingerprint;
     this.metrics = metrics;
@@ -53,9 +47,8 @@ public class PaymentGatewayService {
     return paymentsRepository.get(id).orElseThrow(() -> new PaymentNotFoundException(id));
   }
 
+  /** Expects a request that already passed {@code @Valid} validation. */
   public PaymentResult processPayment(PaymentRequest request, String idempotencyKey) {
-    validateRequest(request);
-
     if (idempotencyKey == null) {
       Payment payment = processPayment(request);
       return new PaymentResult(payment, false);
@@ -68,14 +61,6 @@ public class PaymentGatewayService {
       case REPLAY -> replay(reservation.resourceId(), idempotencyKey);
       case NEW -> processReservedPayment(request, idempotencyKey);
     };
-  }
-
-  private void validateRequest(PaymentRequest request) {
-    List<String> errors = validator.validate(request);
-    if (!errors.isEmpty()) {
-      LOG.warn("Payment rejected: {}", errors);
-      throw new PaymentRejectedException(errors);
-    }
   }
 
   private PaymentResult replay(UUID paymentId, String idempotencyKey) {

@@ -24,8 +24,8 @@ public class PaymentRequestValidator {
   }
 
   /**
-   * Applies the semantic rules. Required fields must already be present: that is enforced by the
-   * constraints on {@link PaymentRequest} before the request reaches the service.
+   * Applies the semantic rules. Missing or blank fields are skipped: they are reported by the
+   * required-field constraints on {@link PaymentRequest}, which run in the same validation pass.
    */
   public List<String> validate(PaymentRequest request) {
     List<String> errors = new ArrayList<>();
@@ -38,6 +38,9 @@ public class PaymentRequestValidator {
   }
 
   private void validateCardNumber(String cardNumber, List<String> errors) {
+    if (isBlank(cardNumber)) {
+      return;
+    }
     if (!DIGITS.matcher(cardNumber).matches()) {
       errors.add("card_number must contain only digits");
     }
@@ -46,15 +49,21 @@ public class PaymentRequestValidator {
     }
   }
 
-  private void validateExpiry(int month, int year, List<String> errors) {
+  private void validateExpiry(Integer month, Integer year, List<String> errors) {
+    if (month == null) {
+      return;
+    }
     if (month < 1 || month > 12) {
       errors.add("expiry_month must be between 1 and 12");
-    } else if (YearMonth.of(year, month).isBefore(YearMonth.now(clock))) {
+    } else if (year != null && YearMonth.of(year, month).isBefore(YearMonth.now(clock))) {
       errors.add("card has expired");
     }
   }
 
   private void validateCurrency(String currency, List<String> errors) {
+    if (isBlank(currency)) {
+      return;
+    }
     if (currency.length() != 3) {
       errors.add("currency must be 3 characters");
     } else if (!supportedCurrencies.contains(currency)) {
@@ -62,18 +71,25 @@ public class PaymentRequestValidator {
     }
   }
 
-  private void validateAmount(int amount, List<String> errors) {
-    if (amount <= 0) {
+  private void validateAmount(Integer amount, List<String> errors) {
+    if (amount != null && amount <= 0) {
       errors.add("amount must be greater than 0");
     }
   }
 
   private void validateCvv(String cvv, List<String> errors) {
+    if (isBlank(cvv)) {
+      return;
+    }
     if (!DIGITS.matcher(cvv).matches()) {
       errors.add("cvv must contain only digits");
     }
     if (cvv.length() < 3 || cvv.length() > 4) {
       errors.add("cvv must be 3 or 4 digits");
     }
+  }
+
+  private static boolean isBlank(String value) {
+    return value == null || value.isBlank();
   }
 }
