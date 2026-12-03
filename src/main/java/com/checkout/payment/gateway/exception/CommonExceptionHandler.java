@@ -44,7 +44,7 @@ public class CommonExceptionHandler {
         .sorted()
         .toList();
     LOG.warn("Payment rejected: {}", errors);
-    metrics.paymentProcessed(PaymentStatus.REJECTED);
+    metrics.paymentRejected();
     return ResponseEntity.badRequest().body(new RejectedPaymentResponse(errors));
   }
 
@@ -59,7 +59,7 @@ public class CommonExceptionHandler {
             + " has an invalid value"
         : "request body is not valid JSON";
     LOG.warn("Payment rejected: {}", error);
-    metrics.paymentProcessed(PaymentStatus.REJECTED);
+    metrics.paymentRejected();
     return ResponseEntity.badRequest().body(new RejectedPaymentResponse(List.of(error)));
   }
 

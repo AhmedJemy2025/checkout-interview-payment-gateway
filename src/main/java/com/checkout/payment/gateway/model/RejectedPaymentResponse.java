@@ -1,11 +1,12 @@
 package com.checkout.payment.gateway.model;
 
-import com.checkout.payment.gateway.enums.PaymentStatus;
 import java.util.List;
 
-public record RejectedPaymentResponse(PaymentStatus status, List<String> errors) {
+public record RejectedPaymentResponse(String status, List<String> errors) {
+
+  private static final String REJECTED = "Rejected";
 
   public RejectedPaymentResponse(List<String> errors) {
-    this(PaymentStatus.REJECTED, errors);
+    this(REJECTED, errors);
   }
 }

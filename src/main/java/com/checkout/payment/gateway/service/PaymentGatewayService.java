@@ -74,7 +74,7 @@ public class PaymentGatewayService {
     List<String> errors = validator.validate(request);
     if (!errors.isEmpty()) {
       LOG.warn("Payment rejected: {}", errors);
-      metrics.paymentProcessed(PaymentStatus.REJECTED);
+      metrics.paymentRejected();
       throw new PaymentRejectedException(errors);
     }
   }

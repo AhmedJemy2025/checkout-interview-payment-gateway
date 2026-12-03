@@ -23,9 +23,17 @@ public class PaymentMetrics {
   }
 
   public void paymentProcessed(PaymentStatus status) {
+    countProcessed(status.name().toLowerCase());
+  }
+
+  public void paymentRejected() {
+    countProcessed("rejected");
+  }
+
+  private void countProcessed(String status) {
     Counter.builder("payments.processed")
         .description("Payments processed by the gateway, by final status")
-        .tag("status", status.name().toLowerCase())
+        .tag("status", status)
         .register(registry)
         .increment();
   }
