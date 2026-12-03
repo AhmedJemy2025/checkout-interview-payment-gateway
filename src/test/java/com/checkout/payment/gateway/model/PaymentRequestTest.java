@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
-class PostPaymentRequestTest {
+class PaymentRequestTest {
 
   private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -22,7 +22,7 @@ class PostPaymentRequestTest {
         }
         """;
 
-    PostPaymentRequest request = objectMapper.readValue(json, PostPaymentRequest.class);
+    PaymentRequest request = objectMapper.readValue(json, PaymentRequest.class);
 
     assertThat(request.cardNumber()).isEqualTo("2222405343248877");
     assertThat(request.expiryMonth()).isEqualTo(4);
@@ -38,7 +38,7 @@ class PostPaymentRequestTest {
         {"card_number": "0222405343248877", "cvv": "012"}
         """;
 
-    PostPaymentRequest request = objectMapper.readValue(json, PostPaymentRequest.class);
+    PaymentRequest request = objectMapper.readValue(json, PaymentRequest.class);
 
     assertThat(request.cardNumber()).isEqualTo("0222405343248877");
     assertThat(request.cvv()).isEqualTo("012");
@@ -46,7 +46,7 @@ class PostPaymentRequestTest {
 
   @Test
   void leavesMissingFieldsNullSoValidationCanDetectThem() throws Exception {
-    PostPaymentRequest request = objectMapper.readValue("{}", PostPaymentRequest.class);
+    PaymentRequest request = objectMapper.readValue("{}", PaymentRequest.class);
 
     assertThat(request.cardNumber()).isNull();
     assertThat(request.expiryMonth()).isNull();
@@ -58,8 +58,8 @@ class PostPaymentRequestTest {
 
   @Test
   void toStringMasksCardNumberAndCvv() {
-    PostPaymentRequest request =
-        new PostPaymentRequest("2222405343248877", 4, 2028, "GBP", 100, "123");
+    PaymentRequest request =
+        new PaymentRequest("2222405343248877", 4, 2028, "GBP", 100, "123");
 
     String text = request.toString();
 
@@ -72,10 +72,10 @@ class PostPaymentRequestTest {
 
   @Test
   void toStringHandlesMissingAndShortCardNumbers() {
-    assertThat(new PostPaymentRequest(null, null, null, null, null, null).toString())
+    assertThat(new PaymentRequest(null, null, null, null, null, null).toString())
         .contains("cardNumber=null")
         .contains("cvv=null");
-    assertThat(new PostPaymentRequest("123", null, null, null, null, "1").toString())
+    assertThat(new PaymentRequest("123", null, null, null, null, "1").toString())
         .contains("cardNumber=***")
         .doesNotContain("cardNumber=123");
   }

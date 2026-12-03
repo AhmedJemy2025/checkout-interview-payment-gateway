@@ -3,7 +3,7 @@ package com.checkout.payment.gateway.validation;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.checkout.payment.gateway.configuration.PaymentProperties;
-import com.checkout.payment.gateway.model.PostPaymentRequest;
+import com.checkout.payment.gateway.model.PaymentRequest;
 import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
@@ -27,8 +27,8 @@ class PaymentRequestValidatorTest {
               Duration.ofSeconds(2), Duration.ofSeconds(5))),
       FIXED_CLOCK);
 
-  private static PostPaymentRequest valid() {
-    return new PostPaymentRequest("2222405343248877", 4, 2028, "GBP", 100, "123");
+  private static PaymentRequest valid() {
+    return new PaymentRequest("2222405343248877", 4, 2028, "GBP", 100, "123");
   }
 
   @Test
@@ -38,8 +38,8 @@ class PaymentRequestValidatorTest {
 
   @Test
   void reportsAllErrorsAtOnce() {
-    PostPaymentRequest request =
-        new PostPaymentRequest("123", 13, 2028, "JPY", 0, "12");
+    PaymentRequest request =
+        new PaymentRequest("123", 13, 2028, "JPY", 0, "12");
 
     assertThat(validator.validate(request)).hasSize(5);
   }
@@ -67,8 +67,8 @@ class PaymentRequestValidatorTest {
           .contains("card_number must contain only digits");
     }
 
-    private PostPaymentRequest withCardNumber(String cardNumber) {
-      return new PostPaymentRequest(cardNumber, 4, 2028, "GBP", 100, "123");
+    private PaymentRequest withCardNumber(String cardNumber) {
+      return new PaymentRequest(cardNumber, 4, 2028, "GBP", 100, "123");
     }
   }
 
@@ -116,8 +116,8 @@ class PaymentRequestValidatorTest {
           .containsExactly("expiry_month must be between 1 and 12");
     }
 
-    private PostPaymentRequest withExpiry(int month, int year) {
-      return new PostPaymentRequest("2222405343248877", month, year, "GBP", 100, "123");
+    private PaymentRequest withExpiry(int month, int year) {
+      return new PaymentRequest("2222405343248877", month, year, "GBP", 100, "123");
     }
   }
 
@@ -149,8 +149,8 @@ class PaymentRequestValidatorTest {
           .containsExactly("currency must be 3 characters");
     }
 
-    private PostPaymentRequest withCurrency(String currency) {
-      return new PostPaymentRequest("2222405343248877", 4, 2028, currency, 100, "123");
+    private PaymentRequest withCurrency(String currency) {
+      return new PaymentRequest("2222405343248877", 4, 2028, currency, 100, "123");
     }
   }
 
@@ -170,8 +170,8 @@ class PaymentRequestValidatorTest {
           .containsExactly("amount must be greater than 0");
     }
 
-    private PostPaymentRequest withAmount(int amount) {
-      return new PostPaymentRequest("2222405343248877", 4, 2028, "GBP", amount, "123");
+    private PaymentRequest withAmount(int amount) {
+      return new PaymentRequest("2222405343248877", 4, 2028, "GBP", amount, "123");
     }
   }
 
@@ -198,8 +198,8 @@ class PaymentRequestValidatorTest {
           .contains("cvv must contain only digits");
     }
 
-    private PostPaymentRequest withCvv(String cvv) {
-      return new PostPaymentRequest("2222405343248877", 4, 2028, "GBP", 100, cvv);
+    private PaymentRequest withCvv(String cvv) {
+      return new PaymentRequest("2222405343248877", 4, 2028, "GBP", 100, cvv);
     }
   }
 }

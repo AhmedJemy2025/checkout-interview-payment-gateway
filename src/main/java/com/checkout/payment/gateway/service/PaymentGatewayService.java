@@ -14,12 +14,11 @@ import com.checkout.payment.gateway.idempotency.IdempotencyStore.Reservation;
 import com.checkout.payment.gateway.idempotency.RequestFingerprint;
 import com.checkout.payment.gateway.metrics.PaymentMetrics;
 import com.checkout.payment.gateway.model.Payment;
-import com.checkout.payment.gateway.model.PostPaymentRequest;
+import com.checkout.payment.gateway.model.PaymentRequest;
 import com.checkout.payment.gateway.repository.PaymentsRepository;
 import com.checkout.payment.gateway.validation.PaymentRequestValidator;
 import java.util.List;
 import java.util.UUID;
-import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -29,7 +28,6 @@ public class PaymentGatewayService {
 
   private static final Logger LOG = LoggerFactory.getLogger(PaymentGatewayService.class);
 
-  private static final Pattern VALID_IDEMPOTENCY_KEY = Pattern.compile("[A-Za-z0-9_-]{1,64}");
 
   private final PaymentsRepository paymentsRepository;
   private final AcquiringBankClient bankClient;
@@ -55,39 +53,47 @@ public class PaymentGatewayService {
     return paymentsRepository.get(id).orElseThrow(() -> new PaymentNotFoundException(id));
   }
 
-  public ProcessedPayment processPayment(PostPaymentRequest request, String idempotencyKey) {
-    if (idempotencyKey == null) {
-      return new ProcessedPayment(processPayment(request), false);
-    }
-    if (!VALID_IDEMPOTENCY_KEY.matcher(idempotencyKey).matches()) {
-      throw new PaymentRejectedException(List.of(
-          "Idempotency-Key must be 1-64 characters of letters, digits, '-' or '_'"));
-    }
+  public PaymentResult processPayment(PaymentRequest request, String idempotencyKey) {
+    validateRequest(request);
 
+    if (idempotencyKey == null) {
+      Payment payment = processPayment(request);
+      return new PaymentResult(payment, false);
+    }
     Reservation reservation =
         idempotencyStore.reserve(idempotencyKey, requestFingerprint.of(request));
     return switch (reservation.outcome()) {
       case MISMATCH -> throw new IdempotencyKeyMismatchException(idempotencyKey);
       case IN_PROGRESS -> throw new IdempotencyKeyInProgressException(idempotencyKey);
       case REPLAY -> replay(reservation.resourceId(), idempotencyKey);
-      case NEW -> processReserved(request, idempotencyKey);
+      case NEW -> processReservedPayment(request, idempotencyKey);
     };
   }
 
-  private ProcessedPayment replay(UUID paymentId, String idempotencyKey) {
+  private void validateRequest(PaymentRequest request) {
+    List<String> errors = validator.validate(request);
+    if (!errors.isEmpty()) {
+      LOG.warn("Payment rejected: {}", errors);
+      metrics.paymentProcessed(PaymentStatus.REJECTED);
+      throw new PaymentRejectedException(errors);
+    }
+  }
+
+  private PaymentResult replay(UUID paymentId, String idempotencyKey) {
     Payment previous = getPaymentById(paymentId);
     LOG.info("Payment {} replayed for Idempotency-Key {}", previous.id(), idempotencyKey);
     if (previous.status() == PaymentStatus.FAILED) {
       throw PaymentFailedException.replayOf(previous);
     }
-    return new ProcessedPayment(previous, true);
+    return new PaymentResult(previous, true);
   }
 
-  private ProcessedPayment processReserved(PostPaymentRequest request, String idempotencyKey) {
+
+  private PaymentResult processReservedPayment(PaymentRequest request, String idempotencyKey) {
     try {
       Payment payment = processPayment(request);
       idempotencyStore.complete(idempotencyKey, payment.id());
-      return new ProcessedPayment(payment, false);
+      return new PaymentResult(payment, false);
     } catch (PaymentFailedException e) {
       idempotencyStore.complete(idempotencyKey, e.getPayment().id());
       throw e;
@@ -97,14 +103,7 @@ public class PaymentGatewayService {
     }
   }
 
-  public Payment processPayment(PostPaymentRequest request) {
-    List<String> errors = validator.validate(request);
-    if (!errors.isEmpty()) {
-      LOG.warn("Payment rejected: {}", errors);
-      metrics.paymentProcessed(PaymentStatus.REJECTED);
-      throw new PaymentRejectedException(errors);
-    }
-
+  private Payment processPayment(PaymentRequest request) {
     UUID id = UUID.randomUUID();
     BankPaymentResult result;
     try {

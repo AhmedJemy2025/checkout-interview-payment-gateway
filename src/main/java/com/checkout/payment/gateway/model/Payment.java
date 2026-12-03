@@ -13,7 +13,7 @@ public record Payment(
     int amount,
     String authorizationCode) {
 
-  public static Payment from(UUID id, PostPaymentRequest request, PaymentStatus status,
+  public static Payment from(UUID id, PaymentRequest request, PaymentStatus status,
       String authorizationCode) {
     String cardNumber = request.cardNumber();
     return new Payment(

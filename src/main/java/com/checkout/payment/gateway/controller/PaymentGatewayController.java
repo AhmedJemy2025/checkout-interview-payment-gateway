@@ -1,9 +1,9 @@
 package com.checkout.payment.gateway.controller;
 
 import com.checkout.payment.gateway.model.PaymentResponse;
-import com.checkout.payment.gateway.model.PostPaymentRequest;
+import com.checkout.payment.gateway.model.PaymentRequest;
 import com.checkout.payment.gateway.service.PaymentGatewayService;
-import com.checkout.payment.gateway.service.ProcessedPayment;
+import com.checkout.payment.gateway.service.PaymentResult;
 import jakarta.validation.Valid;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
@@ -30,9 +30,9 @@ public class PaymentGatewayController {
 
   @PostMapping
   public ResponseEntity<PaymentResponse> processPayment(
-      @Valid @RequestBody PostPaymentRequest request,
+      @Valid @RequestBody PaymentRequest request,
       @RequestHeader(value = IDEMPOTENCY_KEY_HEADER, required = false) String idempotencyKey) {
-    ProcessedPayment result = paymentGatewayService.processPayment(request, idempotencyKey);
+    PaymentResult result = paymentGatewayService.processPayment(request, idempotencyKey);
     ResponseEntity.BodyBuilder response = ResponseEntity.ok();
     if (result.replayed()) {
       response.header(REPLAYED_HEADER, "true");

@@ -4,7 +4,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 
-public record PostPaymentRequest(
+public record PaymentRequest(
     @NotBlank(message = "card_number is required")
     @JsonProperty("card_number") String cardNumber,
     @NotNull(message = "expiry_month is required")
@@ -20,7 +20,7 @@ public record PostPaymentRequest(
 
   @Override
   public String toString() {
-    return "PostPaymentRequest{" +
+    return "PaymentRequest{" +
         "cardNumber=" + CardNumberMasker.mask(cardNumber) +
         ", expiryMonth=" + expiryMonth +
         ", expiryYear=" + expiryYear +

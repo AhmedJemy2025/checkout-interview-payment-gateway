@@ -2,7 +2,7 @@ package com.checkout.payment.gateway.client;
 
 import com.checkout.payment.gateway.configuration.PaymentProperties;
 import com.checkout.payment.gateway.exception.BankUnavailableException;
-import com.checkout.payment.gateway.model.PostPaymentRequest;
+import com.checkout.payment.gateway.model.PaymentRequest;
 import java.net.URI;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
@@ -23,7 +23,7 @@ public class BankSimulatorClient implements AcquiringBankClient {
   }
 
   @Override
-  public BankPaymentResult authorize(PostPaymentRequest request) {
+  public BankPaymentResult authorize(PaymentRequest request) {
     try {
       BankPaymentResponse response = restTemplate.postForObject(
           paymentsUri, BankPaymentRequest.from(request), BankPaymentResponse.class);

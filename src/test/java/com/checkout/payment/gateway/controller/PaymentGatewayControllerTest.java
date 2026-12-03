@@ -225,7 +225,7 @@ class PaymentGatewayControllerTest {
     void publishesRequiredFieldsInApiDocs() throws Exception {
       mvc.perform(get("/v3/api-docs"))
           .andExpect(status().isOk())
-          .andExpect(jsonPath("$.components.schemas.PostPaymentRequest.required").value(
+          .andExpect(jsonPath("$.components.schemas.PaymentRequest.required").value(
               containsInAnyOrder("card_number", "expiry_month", "expiry_year", "currency",
                   "amount", "cvv")));
     }
@@ -350,12 +350,12 @@ class PaymentGatewayControllerTest {
     }
 
     @Test
-    void rejectsInvalidKey() throws Exception {
-      postPayment(VALID_REQUEST, "not valid!")
-          .andExpect(status().isBadRequest())
-          .andExpect(jsonPath("$.status").value("Rejected"));
+    void acceptsKeysInAnyFormat() throws Exception {
+      when(bankClient.authorize(any())).thenReturn(new BankPaymentResult(true, "auth-code"));
 
-      verify(bankClient, never()).authorize(any());
+      postPayment(VALID_REQUEST, "order#" + UUID.randomUUID())
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.status").value("Authorized"));
     }
   }
 

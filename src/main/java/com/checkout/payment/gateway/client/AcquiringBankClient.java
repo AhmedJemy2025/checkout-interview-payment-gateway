@@ -1,6 +1,6 @@
 package com.checkout.payment.gateway.client;
 
-import com.checkout.payment.gateway.model.PostPaymentRequest;
+import com.checkout.payment.gateway.model.PaymentRequest;
 
 public interface AcquiringBankClient {
 
@@ -10,5 +10,5 @@ public interface AcquiringBankClient {
    * @throws com.checkout.payment.gateway.exception.BankUnavailableException if the bank cannot
    *     be reached or fails to process the request; the payment outcome is then unknown
    */
-  BankPaymentResult authorize(PostPaymentRequest request);
+  BankPaymentResult authorize(PaymentRequest request);
 }

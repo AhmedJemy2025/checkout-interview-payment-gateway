@@ -133,7 +133,7 @@ Request:
 | Code | When |
 |---|---|
 | 200 | Payment processed (Authorized or Declined), or retrieved |
-| 400 | Rejected: validation failed, malformed JSON, wrong JSON types, invalid `Idempotency-Key` |
+| 400 | Rejected: validation failed, malformed JSON, wrong JSON types |
 | 404 | Unknown payment id |
 | 409 | A request with the same `Idempotency-Key` is still in progress |
 | 422 | `Idempotency-Key` reused with a different request |
@@ -228,7 +228,7 @@ ISO 4217 code or the bank URL is missing.
 **Validation**
 
 - Two layers. Required fields are part of the contract: `@NotNull`/`@NotBlank` on
-  `PostPaymentRequest`, enforced by `@Valid` (Bean Validation, `spring-boot-starter-validation`)
+  `PaymentRequest`, enforced by `@Valid` (Bean Validation, `spring-boot-starter-validation`)
   so they also show as required in Swagger. Semantic rules (format, ranges, expiry, supported
   currency) live in `PaymentRequestValidator`, which can rely on the fields being present.
 - Each layer reports all of its errors at once. Missing fields are reported first; semantic
@@ -281,7 +281,7 @@ error to "Page not found", and `@RestController("api")` set a bean name rather t
 
 ## Idempotency
 
-Optional `Idempotency-Key` header on `POST /payments` (1–64 characters: letters, digits, `-`, `_`).
+Optional `Idempotency-Key` header on `POST /payments`, in any format the merchant chooses.
 
 | Situation | Response |
 |---|---|
@@ -352,7 +352,7 @@ Written test-first. 176 tests:
 
 | Test | Scope |
 |---|---|
-| `PostPaymentRequestTest`, `PaymentTest`, `PaymentResponseTest`, `PaymentStatusTest` | JSON mapping, leading zeros, masking, no card data stored or exposed |
+| `PaymentRequestTest`, `PaymentTest`, `PaymentResponseTest`, `PaymentStatusTest` | JSON mapping, leading zeros, masking, no card data stored or exposed |
 | `PaymentPropertiesTest` | Configuration binding and fail-fast startup |
 | `PaymentRequestValidatorTest` | Every rule and boundary (13/14/19/20 digits, month 0/1/12/13, current vs last month, …) with a fixed clock |
 | `BankSimulatorClientTest` | Exact JSON sent to the bank; authorized/declined/503/500/timeout/connection refused/400/empty/unreadable, via `MockRestServiceServer` |

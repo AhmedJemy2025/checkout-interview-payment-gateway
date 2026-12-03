@@ -1,7 +1,7 @@
 package com.checkout.payment.gateway.validation;
 
 import com.checkout.payment.gateway.configuration.PaymentProperties;
-import com.checkout.payment.gateway.model.PostPaymentRequest;
+import com.checkout.payment.gateway.model.PaymentRequest;
 import java.time.Clock;
 import java.time.YearMonth;
 import java.util.ArrayList;
@@ -25,9 +25,9 @@ public class PaymentRequestValidator {
 
   /**
    * Applies the semantic rules. Required fields must already be present: that is enforced by the
-   * constraints on {@link PostPaymentRequest} before the request reaches the service.
+   * constraints on {@link PaymentRequest} before the request reaches the service.
    */
-  public List<String> validate(PostPaymentRequest request) {
+  public List<String> validate(PaymentRequest request) {
     List<String> errors = new ArrayList<>();
     validateCardNumber(request.cardNumber(), errors);
     validateExpiry(request.expiryMonth(), request.expiryYear(), errors);

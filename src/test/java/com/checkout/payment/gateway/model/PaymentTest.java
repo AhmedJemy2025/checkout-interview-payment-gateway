@@ -14,8 +14,8 @@ class PaymentTest {
 
   @Test
   void copiesRequestDetailsAndOutcome() {
-    PostPaymentRequest request =
-        new PostPaymentRequest("2222405343248877", 4, 2028, "GBP", 100, "123");
+    PaymentRequest request =
+        new PaymentRequest("2222405343248877", 4, 2028, "GBP", 100, "123");
 
     Payment payment = Payment.from(ID, request, PaymentStatus.AUTHORIZED, "auth-code");
 
@@ -31,8 +31,8 @@ class PaymentTest {
 
   @Test
   void keepsLeadingZeroInLastFourDigits() {
-    PostPaymentRequest request =
-        new PostPaymentRequest("2222405343240123", 4, 2028, "GBP", 100, "123");
+    PaymentRequest request =
+        new PaymentRequest("2222405343240123", 4, 2028, "GBP", 100, "123");
 
     Payment payment = Payment.from(ID, request, PaymentStatus.DECLINED, null);
 
@@ -47,8 +47,8 @@ class PaymentTest {
 
   @Test
   void toStringDoesNotContainFullCardNumberOrCvv() {
-    PostPaymentRequest request =
-        new PostPaymentRequest("2222405343248877", 4, 2028, "GBP", 100, "987");
+    PaymentRequest request =
+        new PaymentRequest("2222405343248877", 4, 2028, "GBP", 100, "987");
 
     String text = Payment.from(ID, request, PaymentStatus.AUTHORIZED, "auth-code").toString();
 

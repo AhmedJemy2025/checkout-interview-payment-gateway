@@ -25,7 +25,7 @@ import com.checkout.payment.gateway.idempotency.IdempotencyStore;
 import com.checkout.payment.gateway.idempotency.RequestFingerprint;
 import com.checkout.payment.gateway.metrics.PaymentMetrics;
 import com.checkout.payment.gateway.model.Payment;
-import com.checkout.payment.gateway.model.PostPaymentRequest;
+import com.checkout.payment.gateway.model.PaymentRequest;
 import com.checkout.payment.gateway.repository.PaymentsRepository;
 import com.checkout.payment.gateway.validation.PaymentRequestValidator;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -41,8 +41,8 @@ import org.slf4j.LoggerFactory;
 
 class PaymentGatewayServiceTest {
 
-  private static final PostPaymentRequest REQUEST =
-      new PostPaymentRequest("2222405343248877", 4, 2028, "GBP", 100, "987");
+  private static final PaymentRequest REQUEST =
+      new PaymentRequest("2222405343248877", 4, 2028, "GBP", 100, "987");
 
   private final PaymentsRepository repository = new PaymentsRepository();
   private final AcquiringBankClient bankClient = mock(AcquiringBankClient.class);
@@ -71,7 +71,7 @@ class PaymentGatewayServiceTest {
   void storesAndReturnsAuthorizedPayment() {
     when(bankClient.authorize(REQUEST)).thenReturn(new BankPaymentResult(true, "auth-code"));
 
-    Payment payment = service.processPayment(REQUEST);
+    Payment payment = service.processPayment(REQUEST, null).payment();
 
     assertThat(payment.id()).isNotNull();
     assertThat(payment.status()).isEqualTo(PaymentStatus.AUTHORIZED);
@@ -88,7 +88,7 @@ class PaymentGatewayServiceTest {
   void storesAndReturnsDeclinedPayment() {
     when(bankClient.authorize(REQUEST)).thenReturn(new BankPaymentResult(false, null));
 
-    Payment payment = service.processPayment(REQUEST);
+    Payment payment = service.processPayment(REQUEST, null).payment();
 
     assertThat(payment.status()).isEqualTo(PaymentStatus.DECLINED);
     assertThat(repository.get(payment.id())).contains(payment);
@@ -98,8 +98,8 @@ class PaymentGatewayServiceTest {
   void generatesUniqueIdPerPayment() {
     when(bankClient.authorize(REQUEST)).thenReturn(new BankPaymentResult(true, "auth-code"));
 
-    assertThat(service.processPayment(REQUEST).id())
-        .isNotEqualTo(service.processPayment(REQUEST).id());
+    assertThat(service.processPayment(REQUEST, null).payment().id())
+        .isNotEqualTo(service.processPayment(REQUEST, null).payment().id());
   }
 
   @Test
@@ -107,7 +107,7 @@ class PaymentGatewayServiceTest {
     when(validator.validate(REQUEST)).thenReturn(List.of("cvv is required", "card has expired"));
 
     PaymentRejectedException exception =
-        catchThrowableOfType(() -> service.processPayment(REQUEST), PaymentRejectedException.class);
+        catchThrowableOfType(() -> service.processPayment(REQUEST, null), PaymentRejectedException.class);
 
     assertThat(exception.getErrors()).containsExactly("cvv is required", "card has expired");
     verify(bankClient, never()).authorize(any());
@@ -119,7 +119,7 @@ class PaymentGatewayServiceTest {
         .thenThrow(new BankUnavailableException("Acquiring bank returned 503", null));
 
     PaymentFailedException exception =
-        catchThrowableOfType(() -> service.processPayment(REQUEST), PaymentFailedException.class);
+        catchThrowableOfType(() -> service.processPayment(REQUEST, null), PaymentFailedException.class);
 
     Payment failed = exception.getPayment();
     assertThat(failed.status()).isEqualTo(PaymentStatus.FAILED);
@@ -132,7 +132,7 @@ class PaymentGatewayServiceTest {
   @Test
   void returnsStoredPaymentById() {
     when(bankClient.authorize(REQUEST)).thenReturn(new BankPaymentResult(true, "auth-code"));
-    Payment payment = service.processPayment(REQUEST);
+    Payment payment = service.processPayment(REQUEST, null).payment();
 
     assertThat(service.getPaymentById(payment.id())).isEqualTo(payment);
   }
@@ -150,7 +150,7 @@ class PaymentGatewayServiceTest {
   void logsProcessedPaymentWithoutCardData() {
     when(bankClient.authorize(REQUEST)).thenReturn(new BankPaymentResult(true, "auth-code"));
 
-    Payment payment = service.processPayment(REQUEST);
+    Payment payment = service.processPayment(REQUEST, null).payment();
 
     assertThat(loggedText()).contains(payment.id().toString()).contains("Authorized");
     assertNoCardDataLogged();
@@ -159,12 +159,12 @@ class PaymentGatewayServiceTest {
   @Test
   void logsRejectedAndFailedPaymentsWithoutCardData() {
     when(validator.validate(REQUEST)).thenReturn(List.of("cvv must be 3 or 4 digits"));
-    catchThrowableOfType(() -> service.processPayment(REQUEST), PaymentRejectedException.class);
+    catchThrowableOfType(() -> service.processPayment(REQUEST, null), PaymentRejectedException.class);
 
     when(validator.validate(REQUEST)).thenReturn(List.of());
     when(bankClient.authorize(REQUEST))
         .thenThrow(new BankUnavailableException("Acquiring bank returned 503", null));
-    catchThrowableOfType(() -> service.processPayment(REQUEST), PaymentFailedException.class);
+    catchThrowableOfType(() -> service.processPayment(REQUEST, null), PaymentFailedException.class);
 
     assertThat(loggedText()).contains("rejected").contains("503");
     assertNoCardDataLogged();
@@ -177,7 +177,7 @@ class PaymentGatewayServiceTest {
     void countsAuthorizedAndTimesBankCall() {
       when(bankClient.authorize(REQUEST)).thenReturn(new BankPaymentResult(true, "auth-code"));
 
-      service.processPayment(REQUEST);
+      service.processPayment(REQUEST, null);
 
       assertThat(processedCount("authorized")).isEqualTo(1);
       assertThat(bankCallCount("authorized")).isEqualTo(1);
@@ -187,7 +187,7 @@ class PaymentGatewayServiceTest {
     void countsDeclined() {
       when(bankClient.authorize(REQUEST)).thenReturn(new BankPaymentResult(false, null));
 
-      service.processPayment(REQUEST);
+      service.processPayment(REQUEST, null);
 
       assertThat(processedCount("declined")).isEqualTo(1);
       assertThat(bankCallCount("declined")).isEqualTo(1);
@@ -197,7 +197,7 @@ class PaymentGatewayServiceTest {
     void countsRejectedWithoutTimingBank() {
       when(validator.validate(REQUEST)).thenReturn(List.of("cvv is required"));
 
-      catchThrowableOfType(() -> service.processPayment(REQUEST), PaymentRejectedException.class);
+      catchThrowableOfType(() -> service.processPayment(REQUEST, null), PaymentRejectedException.class);
 
       assertThat(processedCount("rejected")).isEqualTo(1);
       assertThat(meterRegistry.find("bank.request.duration").timer()).isNull();
@@ -208,7 +208,7 @@ class PaymentGatewayServiceTest {
       when(bankClient.authorize(REQUEST))
           .thenThrow(new BankUnavailableException("Acquiring bank returned 503", null));
 
-      catchThrowableOfType(() -> service.processPayment(REQUEST), PaymentFailedException.class);
+      catchThrowableOfType(() -> service.processPayment(REQUEST, null), PaymentFailedException.class);
 
       assertThat(processedCount("failed")).isEqualTo(1);
       assertThat(bankCallCount("unavailable")).isEqualTo(1);
@@ -244,8 +244,8 @@ class PaymentGatewayServiceTest {
     void processesNormallyWithoutKey() {
       when(bankClient.authorize(REQUEST)).thenReturn(new BankPaymentResult(true, "auth-code"));
 
-      ProcessedPayment first = service.processPayment(REQUEST, null);
-      ProcessedPayment second = service.processPayment(REQUEST, null);
+      PaymentResult first = service.processPayment(REQUEST, null);
+      PaymentResult second = service.processPayment(REQUEST, null);
 
       assertThat(first.replayed()).isFalse();
       assertThat(second.payment().id()).isNotEqualTo(first.payment().id());
@@ -256,8 +256,8 @@ class PaymentGatewayServiceTest {
     void replaysCompletedPaymentWithoutCallingBankAgain() {
       when(bankClient.authorize(REQUEST)).thenReturn(new BankPaymentResult(true, "auth-code"));
 
-      ProcessedPayment first = service.processPayment(REQUEST, KEY);
-      ProcessedPayment replay = service.processPayment(REQUEST, KEY);
+      PaymentResult first = service.processPayment(REQUEST, KEY);
+      PaymentResult replay = service.processPayment(REQUEST, KEY);
 
       assertThat(first.replayed()).isFalse();
       assertThat(replay.replayed()).isTrue();
@@ -285,8 +285,8 @@ class PaymentGatewayServiceTest {
     void rejectsSameKeyWithDifferentRequest() {
       when(bankClient.authorize(any())).thenReturn(new BankPaymentResult(true, "auth-code"));
       service.processPayment(REQUEST, KEY);
-      PostPaymentRequest differentAmount =
-          new PostPaymentRequest("2222405343248877", 4, 2028, "GBP", 999, "987");
+      PaymentRequest differentAmount =
+          new PaymentRequest("2222405343248877", 4, 2028, "GBP", 999, "987");
 
       assertThatThrownBy(() -> service.processPayment(differentAmount, KEY))
           .isInstanceOf(IdempotencyKeyMismatchException.class);
@@ -318,20 +318,22 @@ class PaymentGatewayServiceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"", "has space", "semi;colon", "line\nbreak"})
-    void rejectsInvalidKeyWithoutCallingBank(String key) {
-      PaymentRejectedException exception = catchThrowableOfType(
-          () -> service.processPayment(REQUEST, key), PaymentRejectedException.class);
+    @ValueSource(strings = {"order#123", "inv/2026/01", "has space"})
+    void acceptsKeysInAnyFormat(String key) {
+      when(bankClient.authorize(REQUEST)).thenReturn(new BankPaymentResult(true, "auth-code"));
 
-      assertThat(exception.getErrors()).containsExactly(
-          "Idempotency-Key must be 1-64 characters of letters, digits, '-' or '_'");
-      verify(bankClient, never()).authorize(any());
+      PaymentResult first = service.processPayment(REQUEST, key);
+      PaymentResult replay = service.processPayment(REQUEST, key);
+
+      assertThat(replay.replayed()).isTrue();
+      assertThat(replay.payment().id()).isEqualTo(first.payment().id());
     }
 
     @Test
-    void rejectsOverlyLongKey() {
-      assertThatThrownBy(() -> service.processPayment(REQUEST, "k".repeat(65)))
-          .isInstanceOf(PaymentRejectedException.class);
+    void acceptsLongKeys() {
+      when(bankClient.authorize(REQUEST)).thenReturn(new BankPaymentResult(true, "auth-code"));
+
+      assertThat(service.processPayment(REQUEST, "k".repeat(200)).replayed()).isFalse();
     }
   }
 

@@ -22,6 +22,7 @@ public class IdempotencyStore {
 
   private final Map<String, Entry> entries = new ConcurrentHashMap<>();
 
+
   public Reservation reserve(String key, String fingerprint) {
     Entry existing = entries.putIfAbsent(key, new Entry(fingerprint, null));
     if (existing == null) {

@@ -1,6 +1,6 @@
 package com.checkout.payment.gateway.idempotency;
 
-import com.checkout.payment.gateway.model.PostPaymentRequest;
+import com.checkout.payment.gateway.model.PaymentRequest;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
@@ -28,7 +28,7 @@ public class RequestFingerprint {
     this.key = new SecretKeySpec(secret, ALGORITHM);
   }
 
-  public String of(PostPaymentRequest request) {
+  public String of(PaymentRequest request) {
     String canonical = String.join("|",
         String.valueOf(request.cardNumber()),
         String.valueOf(request.expiryMonth()),

@@ -1,7 +1,7 @@
 package com.checkout.payment.gateway.client;
 
 import com.checkout.payment.gateway.model.CardNumberMasker;
-import com.checkout.payment.gateway.model.PostPaymentRequest;
+import com.checkout.payment.gateway.model.PaymentRequest;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 record BankPaymentRequest(
@@ -11,7 +11,7 @@ record BankPaymentRequest(
     @JsonProperty("amount") int amount,
     @JsonProperty("cvv") String cvv) {
 
-  static BankPaymentRequest from(PostPaymentRequest request) {
+  static BankPaymentRequest from(PaymentRequest request) {
     return new BankPaymentRequest(
         request.cardNumber(),
         String.format("%02d/%d", request.expiryMonth(), request.expiryYear()),

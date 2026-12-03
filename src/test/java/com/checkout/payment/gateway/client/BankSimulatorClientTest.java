@@ -13,7 +13,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 
 import com.checkout.payment.gateway.configuration.PaymentProperties;
 import com.checkout.payment.gateway.exception.BankUnavailableException;
-import com.checkout.payment.gateway.model.PostPaymentRequest;
+import com.checkout.payment.gateway.model.PaymentRequest;
 import java.net.ConnectException;
 import java.net.SocketTimeoutException;
 import java.net.URI;
@@ -44,8 +44,8 @@ class BankSimulatorClientTest {
     client = new BankSimulatorClient(restTemplate, properties);
   }
 
-  private static PostPaymentRequest request(int expiryMonth) {
-    return new PostPaymentRequest("2222405343248877", expiryMonth, 2028, "GBP", 100, "123");
+  private static PaymentRequest request(int expiryMonth) {
+    return new PaymentRequest("2222405343248877", expiryMonth, 2028, "GBP", 100, "123");
   }
 
   @Test
