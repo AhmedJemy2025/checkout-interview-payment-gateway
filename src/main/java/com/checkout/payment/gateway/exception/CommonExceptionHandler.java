@@ -2,7 +2,6 @@ package com.checkout.payment.gateway.exception;
 
 import com.checkout.payment.gateway.controller.PaymentGatewayController;
 import com.checkout.payment.gateway.enums.PaymentStatus;
-import com.checkout.payment.gateway.metrics.PaymentMetrics;
 import com.checkout.payment.gateway.model.ErrorResponse;
 import com.checkout.payment.gateway.model.FailedPaymentResponse;
 import com.checkout.payment.gateway.model.RejectedPaymentResponse;
@@ -24,12 +23,6 @@ public class CommonExceptionHandler {
 
   private static final Logger LOG = LoggerFactory.getLogger(CommonExceptionHandler.class);
 
-  private final PaymentMetrics metrics;
-
-  public CommonExceptionHandler(PaymentMetrics metrics) {
-    this.metrics = metrics;
-  }
-
   @ExceptionHandler(PaymentRejectedException.class)
   public ResponseEntity<RejectedPaymentResponse> handleRejected(PaymentRejectedException ex) {
     return ResponseEntity.badRequest().body(new RejectedPaymentResponse(ex.getErrors()));
@@ -44,7 +37,6 @@ public class CommonExceptionHandler {
         .sorted()
         .toList();
     LOG.warn("Payment rejected: {}", errors);
-    metrics.paymentRejected();
     return ResponseEntity.badRequest().body(new RejectedPaymentResponse(errors));
   }
 
@@ -59,7 +51,6 @@ public class CommonExceptionHandler {
             + " has an invalid value"
         : "request body is not valid JSON";
     LOG.warn("Payment rejected: {}", error);
-    metrics.paymentRejected();
     return ResponseEntity.badRequest().body(new RejectedPaymentResponse(List.of(error)));
   }
 

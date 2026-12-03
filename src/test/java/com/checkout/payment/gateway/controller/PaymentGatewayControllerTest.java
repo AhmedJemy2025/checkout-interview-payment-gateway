@@ -28,6 +28,7 @@ import com.checkout.payment.gateway.repository.PaymentsRepository;
 import com.jayway.jsonpath.JsonPath;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import java.util.UUID;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -230,19 +231,29 @@ class PaymentGatewayControllerTest {
                   "amount", "cvv")));
     }
 
-    @Test
-    void countsMissingFieldRequestsAsRejected() throws Exception {
-      double before = rejectedCount();
+    @ParameterizedTest
+    @ValueSource(strings = {"{}", "{ not json"})
+    void doesNotCountRejectedRequestsAsProcessedPayments(String body) throws Exception {
+      double processedBefore = processedCount();
+      long badRequestsBefore = badRequestCount();
 
-      postPayment("{}").andExpect(status().isBadRequest());
+      postPayment(body).andExpect(status().isBadRequest());
 
-      assertThat(rejectedCount()).isEqualTo(before + 1);
+      assertThat(processedCount()).isEqualTo(processedBefore);
+      assertThat(meterRegistry.find("payments.processed").tag("status", "rejected").counter())
+          .isNull();
+      assertThat(badRequestCount()).isEqualTo(badRequestsBefore + 1);
     }
 
-    private double rejectedCount() {
-      Counter counter = meterRegistry.find("payments.processed")
-          .tag("status", "rejected").counter();
-      return counter == null ? 0 : counter.count();
+    private double processedCount() {
+      return meterRegistry.find("payments.processed").counters().stream()
+          .mapToDouble(Counter::count).sum();
+    }
+
+    private long badRequestCount() {
+      Timer timer = meterRegistry.find("http.server.requests")
+          .tag("uri", "/payments").tag("status", "400").timer();
+      return timer == null ? 0 : timer.count();
     }
   }
 

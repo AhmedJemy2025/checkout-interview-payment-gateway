@@ -26,15 +26,6 @@ class PaymentMetricsTest {
   }
 
   @Test
-  void countsRejectedRequestsUnderTheSameMetric() {
-    metrics.paymentRejected();
-
-    var counter = registry.find("payments.processed").tag("status", "rejected").counter();
-    assertThat(counter).isNotNull();
-    assertThat(counter.count()).isEqualTo(1);
-  }
-
-  @Test
   void keepsStatusCountsSeparate() {
     metrics.paymentProcessed(PaymentStatus.AUTHORIZED);
     metrics.paymentProcessed(PaymentStatus.DECLINED);

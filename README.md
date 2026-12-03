@@ -322,17 +322,22 @@ and `metrics` are exposed.
 
 | Metric | Tags |
 |---|---|
-| `payments.processed` (counter) | `status`: `authorized`, `declined`, `rejected`, `failed` |
+| `payments.processed` (counter) | `status`: `authorized`, `declined`, `failed` |
 | `bank.request.duration` (timer) | `outcome`: `authorized`, `declined`, `unavailable`, `error` |
 
 Actuator also records `http.server.requests`, `http.client.requests` (bank calls), JVM and
 `logback.events` metrics. Tags only take fixed values — never ids, amounts or card data.
 Idempotent replays are not counted.
 
+Rejected requests are not payments, so they are not in `payments.processed`; its total is the
+number of payments that reached a final status. They are still visible as `400`s in the
+built-in `http.server.requests` metric, and each one is logged at WARN with its errors.
+
 ```bash
 curl localhost:8090/actuator/metrics/payments.processed                         # total
 curl "localhost:8090/actuator/metrics/payments.processed?tag=status:authorized"
 curl localhost:8090/actuator/metrics/bank.request.duration
+curl "localhost:8090/actuator/metrics/http.server.requests?tag=uri:/payments&tag=status:400"  # rejected
 ```
 
 Useful ratios: approval rate = authorized / (authorized + declined); bank failure rate = failed /

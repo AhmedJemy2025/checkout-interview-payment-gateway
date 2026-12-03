@@ -194,12 +194,12 @@ class PaymentGatewayServiceTest {
     }
 
     @Test
-    void countsRejectedWithoutTimingBank() {
-      when(validator.validate(REQUEST)).thenReturn(List.of("cvv is required"));
+    void doesNotCountRejectedRequestsOrTimeBank() {
+      when(validator.validate(REQUEST)).thenReturn(List.of("cvv must be 3 or 4 digits"));
 
       catchThrowableOfType(() -> service.processPayment(REQUEST, null), PaymentRejectedException.class);
 
-      assertThat(processedCount("rejected")).isEqualTo(1);
+      assertThat(meterRegistry.find("payments.processed").counter()).isNull();
       assertThat(meterRegistry.find("bank.request.duration").timer()).isNull();
     }
 
